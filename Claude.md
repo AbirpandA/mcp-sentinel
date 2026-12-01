@@ -1,0 +1,25 @@
+# MCP Sentinel — API & MCP Security Posture Auditor
+
+## Repo Map
+- `sandbox/`: Demo target (Express REST API + MCP server) with toggleable misconfigurations. Runs on `:4000`.
+- `engine/`: Go CLI + local API/SSE server + SQLite. Runs on `:8080`.
+- `dashboard/`: Next.js App Router + Tailwind UI. Runs on `:3000`.
+- `docs/SPEC.md`: Full architecture, data models, and demo scenarios. Read before starting new modules.
+
+## Commands (Run before marking any task done)
+- Go engine: `cd engine && go test ./... && go build ./...`
+- Dashboard: `cd dashboard && npm run typecheck && npm run build`
+- Sandbox: `cd sandbox && npm run build`
+
+## Non-Negotiables
+- Zero external cloud dependencies: everything must run 100% offline on `localhost`.
+- Deterministic verdicts: never use an LLM to decide Pass/Fail; use code-based policy and SHA-256 schema checks.
+- Keep `engine/` and `dashboard/` decoupled via JSON REST + SSE (`/api/scans/:id/stream`).
+- Every finding must include: `id`, `severity`, `owasp_mcp_id`, `expected`, `observed`, and `remediation_snippet`.
+
+## commits and PRs
+- Each commit must be atomic and self-contained; no "fixes" in later commits.
+- Each PR must be scoped to a single feature or bug fix; no "kitchen sink" PRs.
+- Every PR must include a screenshot or screencast of the feature working on `localhost` (or a failing test case for a bug fix).
+- PRs must be reviewed and approved by at least one other team member before merging.
+- Run go test ./..., npm run build, or hit your live localhost:4000 endpoint and inspect the output before finishing a slice.
