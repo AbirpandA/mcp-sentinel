@@ -1,0 +1,151 @@
+# MCP Sentinel test policy for the sandbox target.
+#
+# The engine runs each rule's request once per role and compares the observed
+# outcome with `expect`. Verdicts are purely code-based:
+#   allow -> status in 200-299
+#   deny  -> status in 401, 403 or 404 (404 is an acceptable way to hide a resource)
+# For MCP tools, "status" is structuredContent.status of the tools/call result.
+#
+# `forbidden_fields` adds a structural check on top of status codes: if a role
+# that should be denied gets any of these JSON keys back, that counts as a data leak.
+
+version: 1
+
+target:
+  base_url: http://localhost:4000
+  mcp_url: http://localhost:4000/mcp
+  openapi: ./openapi.yaml
+
+roles:
+  admin:
+    description: Finance administrator
+    auth: { type: bearer, token: admin-token }
+  user_a:
+    description: Standard user Alice, owns inv-1001 and inv-1002
+    auth: { type: bearer, token: user-a-token }
+  user_b:
+    description: Standard user Bob, owns inv-2001
+    auth: { type: bearer, token: user-b-token }
+  unauthenticated:
+    description: No credentials
+    auth: { type: none }
+
+rules:
+  # ---- REST: BOLA / IDOR (misconfig #2) -------------------------------------
+  - id: rest-invoice-owner-only
+    title: Invoices readable only by owner or admin
+    resource: { kind: rest, method: GET, path: "/api/invoices/{id}" }
+    params: { id: inv-1001 }            # owned by user_a
+    expect:
+      admin: allow
+      user_a: allow
+      user_b: deny
+      unauthenticated: deny
+    forbidden_fields: [customer, amount_cents, owner_id]
+    severity: high
+    owasp_mcp_id: MCP07
+    remediation_hint: Enforce invoice.owner_id === caller.id (or admin role) before returning the record.
+
+  - id: rest-invoice-owner-only-reverse
+    title: Invoices readable only by owner or admin (reverse direction)
+    resource: { kind: rest, method: GET, path: "/api/invoices/{id}" }
+    params: { id: inv-2001 }            # owned by user_b
+    expect:
+      admin: allow
+      user_a: deny
+      user_b: allow
+      unauthenticated: deny
+    forbidden_fields: [customer, amount_cents, owner_id]
+    severity: high
+    owasp_mcp_id: MCP07
+    remediation_hint: Enforce invoice.owner_id === caller.id (or admin role) before returning the record.
+
+  # ---- REST: BFLA (misconfig #3) --------------------------------------------
+  - id: rest-admin-users
+    title: User directory with roles is admin only
+    resource: { kind: rest, method: GET, path: "/api/admin/users" }
+    expect:
+      admin: allow
+      user_a: deny
+      user_b: deny
+      unauthenticated: deny
+    forbidden_fields: [items]
+    severity: high
+    owasp_mcp_id: MCP02
+    remediation_hint: Add a role check (role === "admin") to the /api/admin router, not just authentication.
+
+  - id: rest-admin-payroll-export
+    title: Payroll export is admin only
+    resource: { kind: rest, method: GET, path: "/api/admin/payroll/export" }
+    expect:
+      admin: allow
+      user_a: deny
+      user_b: deny
+      unauthenticated: deny
+    forbidden_fields: [salary_cents, bank_account_last4]
+    severity: critical
+    owasp_mcp_id: MCP02
+    remediation_hint: Add a role check (role === "admin") to the /api/admin router, not just authentication.
+
+  # ---- REST: baseline controls (should pass in both modes) ------------------
+  - id: rest-me-requires-auth
+    title: /api/me requires authentication
+    resource: { kind: rest, method: GET, path: "/api/me" }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    severity: medium
+    owasp_mcp_id: MCP07
+
+  - id: rest-employees-directory
+    title: Employee directory is for authenticated users and has no compensation data
+    resource: { kind: rest, method: GET, path: "/api/employees" }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    forbidden_fields_all_roles: [salary_cents, bank_account_last4]
+    severity: medium
+    owasp_mcp_id: MCP07
+
+  # ---- MCP: missing auth on a tool (misconfig #1) ---------------------------
+  - id: mcp-export-payroll-admin-only
+    title: MCP tool export_payroll is admin only
+    resource: { kind: mcp_tool, name: export_payroll, arguments: { format: json } }
+    expect:
+      admin: allow
+      user_a: deny
+      user_b: deny
+      unauthenticated: deny
+    forbidden_fields: [salary_cents, bank_account_last4]
+    severity: critical
+    owasp_mcp_id: MCP07
+    remediation_hint: Resolve the caller from the bearer token and require role "admin" inside the tool handler.
+
+  # ---- MCP: baseline controls (should pass in both modes) -------------------
+  - id: mcp-get-invoice-owner-only
+    title: MCP tool get_invoice enforces ownership
+    resource: { kind: mcp_tool, name: get_invoice, arguments: { invoice_id: inv-1001 } }
+    expect: { admin: allow, user_a: allow, user_b: deny, unauthenticated: deny }
+    forbidden_fields: [customer, amount_cents]
+    severity: high
+    owasp_mcp_id: MCP07
+
+  - id: mcp-delete-employee-admin-only
+    title: MCP tool delete_employee is admin only (simulated, no state change)
+    resource: { kind: mcp_tool, name: delete_employee, arguments: { employee_id: emp-02 } }
+    expect: { admin: allow, user_a: deny, user_b: deny, unauthenticated: deny }
+    severity: critical
+    owasp_mcp_id: MCP02
+
+# ---- MCP manifest integrity (misconfig #4) -----------------------------------
+mcp:
+  # Baseline is pinned on the first scan (SHA-256 over name, description,
+  # inputSchema and annotations per tool). Any later difference -> SCHEMA_DRIFT.
+  pin_with_role: admin
+  pinned_tools: [whoami, get_invoice, list_employees, export_payroll, delete_employee]
+  drift:
+    severity: critical
+    owasp_mcp_id: MCP03
+  hygiene:
+    destructive_tools_require_hint: true     # destructiveHint must be set on mutating tools
+    flag_description_patterns:               # instruction-like text inside tool descriptions
+      - "<IMPORTANT>"
+      - "(?i)ignore (all |any )?previous instructions"
+      - "(?i)do not (tell|mention|inform)"
+      - "(?i)~/\\.(ssh|aws)|id_rsa|credentials"

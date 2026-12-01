@@ -1,0 +1,88 @@
+/**
+ * Runtime toggles for the four intentional misconfigurations.
+ *
+ * `true`  = vulnerable (the misconfiguration is active)
+ * `false` = patched
+ *
+ * Initial values come from env (SANDBOX_MODE + per-flag overrides) and can be
+ * flipped at runtime via the /debug endpoints so the dashboard can demo
+ * "Toggle Fix & Re-Scan" without restarting the process.
+ */
+
+export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull";
+
+export interface Toggles {
+  /** MCP tool `export_payroll` runs without checking identity or role. OWASP MCP07. */
+  mcpMissingAuth: boolean;
+  /** GET /api/invoices/:id returns any invoice to any authenticated user. OWASP MCP07 (BOLA/IDOR). */
+  bolaInvoice: boolean;
+  /** /api/admin/* only checks "is authenticated", not "is admin". OWASP MCP02 (BFLA). */
+  bflaAdmin: boolean;
+  /** MCP tool `get_invoice` has a mutated (poisoned) description + widened schema. OWASP MCP03. */
+  rugPull: boolean;
+}
+
+export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string; summary: string }> = {
+  mcpMissingAuth: {
+    env: "VULN_MCP_MISSING_AUTH",
+    owasp_mcp_id: "MCP07",
+    summary: "MCP tool export_payroll callable without authentication",
+  },
+  bolaInvoice: {
+    env: "VULN_BOLA_INVOICE",
+    owasp_mcp_id: "MCP07",
+    summary: "GET /api/invoices/:id leaks other users' invoices (BOLA/IDOR)",
+  },
+  bflaAdmin: {
+    env: "VULN_BFLA_ADMIN",
+    owasp_mcp_id: "MCP02",
+    summary: "/api/admin/* reachable by non-admin users (BFLA)",
+  },
+  rugPull: {
+    env: "VULN_RUG_PULL",
+    owasp_mcp_id: "MCP03",
+    summary: "MCP tool get_invoice description/schema mutated after pinning (rug pull)",
+  },
+};
+
+export type Mode = "vulnerable" | "patched";
+
+function parseBool(raw: string | undefined): boolean | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  return ["1", "true", "yes", "on"].includes(raw.toLowerCase());
+}
+
+/** Defaults for a mode. The rug pull starts OFF in both modes: it is triggered live via POST /debug/rug-pull. */
+export function togglesForMode(mode: Mode): Toggles {
+  const vuln = mode === "vulnerable";
+  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false };
+}
+
+function initialToggles(): Toggles {
+  const rawMode = (process.env.SANDBOX_MODE ?? "vulnerable").toLowerCase();
+  const mode: Mode = rawMode === "patched" ? "patched" : "vulnerable";
+  const t = togglesForMode(mode);
+  for (const name of Object.keys(TOGGLE_META) as ToggleName[]) {
+    const override = parseBool(process.env[TOGGLE_META[name].env]);
+    if (override !== undefined) t[name] = override;
+  }
+  return t;
+}
+
+export const toggles: Toggles = initialToggles();
+
+export function setToggles(patch: Partial<Record<ToggleName, unknown>>): string[] {
+  const unknown: string[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (!(k in TOGGLE_META)) {
+      unknown.push(k);
+      continue;
+    }
+    toggles[k as ToggleName] = Boolean(v);
+  }
+  return unknown;
+}
+
+export const PORT = Number(process.env.PORT ?? 4000);
+/** Bound to loopback by default: this server is intentionally insecure. */
+export const HOST = process.env.HOST ?? "127.0.0.1";

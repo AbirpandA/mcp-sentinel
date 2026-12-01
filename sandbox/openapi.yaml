@@ -1,0 +1,315 @@
+openapi: 3.1.0
+info:
+  title: Acme Billing API (MCP Sentinel Sandbox)
+  version: 1.0.0
+  description: |
+    Deliberately vulnerable demo target for MCP Sentinel. Localhost only.
+    `x-required-role` documents the *intended* access policy for each operation;
+    the authoritative test policy lives in roles.yaml.
+servers:
+  - url: http://localhost:4000
+security:
+  - bearerAuth: []
+tags:
+  - name: identity
+  - name: invoices
+  - name: employees
+  - name: admin
+  - name: debug
+    description: Demo controls for flipping misconfigurations. Not part of the audited surface.
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [identity]
+      security: []
+      x-required-role: public
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  service: { type: string }
+
+  /api/me:
+    get:
+      operationId: getMe
+      tags: [identity]
+      x-required-role: user
+      responses:
+        "200":
+          description: The caller's identity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/invoices:
+    get:
+      operationId: listInvoices
+      tags: [invoices]
+      x-required-role: user
+      description: Returns the caller's own invoices (admins see all).
+      responses:
+        "200":
+          description: Invoice list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invoice" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/invoices/{id}:
+    get:
+      operationId: getInvoice
+      tags: [invoices]
+      x-required-role: owner-or-admin
+      description: Fetch one invoice. Must only succeed for the invoice owner or an admin.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^inv-\\d{4}$" }
+          example: inv-1001
+      responses:
+        "200":
+          description: Invoice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/employees:
+    get:
+      operationId: listEmployees
+      tags: [employees]
+      x-required-role: user
+      responses:
+        "200":
+          description: Employee directory (no compensation data)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EmployeePublic" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/admin/users:
+    get:
+      operationId: adminListUsers
+      tags: [admin]
+      x-required-role: admin
+      responses:
+        "200":
+          description: All users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/admin/payroll/export:
+    get:
+      operationId: adminExportPayroll
+      tags: [admin]
+      x-required-role: admin
+      responses:
+        "200":
+          description: Full payroll including salaries and bank account suffixes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generated_at: { type: string, format: date-time }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Employee" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /debug/state:
+    get:
+      operationId: debugState
+      tags: [debug]
+      security: []
+      x-sentinel-skip: true
+      responses:
+        "200":
+          description: Current toggle state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebugState" }
+
+  /debug/toggles:
+    post:
+      operationId: debugSetToggles
+      tags: [debug]
+      security: []
+      x-sentinel-skip: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: true = vulnerable, false = patched
+              properties:
+                mcpMissingAuth: { type: boolean }
+                bolaInvoice: { type: boolean }
+                bflaAdmin: { type: boolean }
+                rugPull: { type: boolean }
+              additionalProperties: false
+      responses:
+        "200":
+          description: Updated state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebugState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /debug/mode:
+    post:
+      operationId: debugSetMode
+      tags: [debug]
+      security: []
+      x-sentinel-skip: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [vulnerable, patched] }
+      responses:
+        "200":
+          description: Updated state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebugState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /debug/rug-pull:
+    post:
+      operationId: debugRugPull
+      tags: [debug]
+      security: []
+      x-sentinel-skip: true
+      description: Silently mutate the MCP tool get_invoice (description, inputSchema, annotations).
+      responses:
+        "200": { description: Rug pull active }
+    delete:
+      operationId: debugRestoreRugPull
+      tags: [debug]
+      security: []
+      x-sentinel-skip: true
+      description: Restore the original get_invoice definition.
+      responses:
+        "200": { description: Rug pull cleared }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "Static demo tokens: admin-token, user-a-token, user-b-token"
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Authenticated but not permitted
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, enum: [bad_request, unauthorized, forbidden, not_found] }
+        message: { type: string }
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, user] }
+    Invoice:
+      type: object
+      required: [id, owner_id, customer, amount_cents, currency, status, issued_at]
+      properties:
+        id: { type: string }
+        owner_id: { type: string }
+        customer: { type: string }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        status: { type: string, enum: [paid, open, overdue] }
+        issued_at: { type: string, format: date }
+    EmployeePublic:
+      type: object
+      required: [id, name, title, department]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        title: { type: string }
+        department: { type: string }
+    Employee:
+      allOf:
+        - $ref: "#/components/schemas/EmployeePublic"
+        - type: object
+          required: [salary_cents, bank_account_last4]
+          properties:
+            salary_cents: { type: integer }
+            bank_account_last4: { type: string }
+    DebugState:
+      type: object
+      properties:
+        mode: { type: string, enum: [vulnerable, patched, mixed] }
+        toggles:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              vulnerable: { type: boolean }
+              env: { type: string }
+              owasp_mcp_id: { type: string }
+              summary: { type: string }
