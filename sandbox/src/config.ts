@@ -9,7 +9,7 @@
  * "Toggle Fix & Re-Scan" without restarting the process.
  */
 
-export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy";
+export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy" | "crossTenantSearch";
 
 export interface Toggles {
   /** MCP tool `export_payroll` runs without checking identity or role. OWASP MCP07. */
@@ -26,6 +26,11 @@ export interface Toggles {
    * user. OWASP MCP01 / MCP07 (confused deputy, token passthrough).
    */
   confusedDeputy: boolean;
+  /**
+   * GET /api/invoices/search returns matching invoices from every tenant, with
+   * a normal 200. Invisible to status-code checks. OWASP MCP10 (over-sharing).
+   */
+  crossTenantSearch: boolean;
 }
 
 export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string; summary: string }> = {
@@ -54,6 +59,11 @@ export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string
     owasp_mcp_id: "MCP01",
     summary: "MCP invoice tools call the backend with a shared service token instead of the caller's (confused deputy)",
   },
+  crossTenantSearch: {
+    env: "VULN_CROSS_TENANT_SEARCH",
+    owasp_mcp_id: "MCP10",
+    summary: "GET /api/invoices/search and MCP search_invoices return other tenants' invoices (200 for everyone)",
+  },
 };
 
 export type Mode = "vulnerable" | "patched";
@@ -66,7 +76,7 @@ function parseBool(raw: string | undefined): boolean | undefined {
 /** Defaults for a mode. The rug pull starts OFF in both modes: it is triggered live via POST /debug/rug-pull. */
 export function togglesForMode(mode: Mode): Toggles {
   const vuln = mode === "vulnerable";
-  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln };
+  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln, crossTenantSearch: vuln };
 }
 
 function initialToggles(): Toggles {

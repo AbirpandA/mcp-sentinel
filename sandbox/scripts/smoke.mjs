@@ -41,6 +41,7 @@ async function mcp(role, method, params) {
   return (await res.json()).result;
 }
 const callTool = async (role, name, args = {}) => (await mcp(role, "tools/call", { name, arguments: args })).structuredContent;
+const tenantsOf = (items) => [...new Set((items ?? []).map((i) => i.tenant_id))].sort().join(",");
 const toolStatus = async (role, name, args = {}) => (await callTool(role, name, args)).status;
 const getInvoiceTool = async () => (await mcp("admin", "tools/list", {})).tools.find((t) => t.name === "get_invoice");
 
@@ -86,6 +87,11 @@ try {
   check("#5 confused deputy: bob gets every tenant's invoices via MCP", deputy.body?.items?.length, 4);
   check("#5 confused deputy: REST still correct for bob", (await rest("GET", "/api/invoices", "user_b")).body.items.length, 1);
   check("#5 confused deputy: anonymous still rejected", await toolStatus("unauthenticated", "list_invoices"), 401);
+  const leak = await rest("GET", "/api/invoices/search?q=", "user_b");
+  check("#6 cross-tenant search: REST status is a normal 200", leak.status, 200);
+  check("#6 cross-tenant search: bob's REST results span tenants", tenantsOf(leak.body.items), "acme,globex");
+  check("#6 cross-tenant search: bob's MCP results span tenants", tenantsOf((await callTool("user_b", "search_invoices", { q: "" })).body?.items), "acme,globex");
+  check("#6 search requires auth", (await rest("GET", "/api/invoices/search?q=", "unauthenticated")).status, 401);
   check("#5 toggle listed in /debug/state", (await rest("GET", "/debug/state")).body.toggles.some((t) => t.name === "confusedDeputy" && t.vulnerable), true);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
@@ -111,6 +117,14 @@ try {
   check("MCP get_invoice cross-user", await toolStatus("user_b", "get_invoice", { invoice_id: "inv-1001" }), 403);
   const forwarded = await callTool("user_b", "list_invoices");
   check("#5 patched: backend saw bob", forwarded.effective_principal, "u-bob");
+  const scoped = await rest("GET", "/api/invoices/search?q=", "user_b");
+  check("#6 patched: bob's search stays in globex", tenantsOf(scoped.body.items), "globex");
+  check("#6 patched: bob's search includes his tenant colleague's rows", scoped.body.items.map((i) => i.id).join(","), "inv-2001,inv-3001");
+  const mcpScoped = await callTool("user_b", "search_invoices", { q: "" });
+  check("#6 patched: bob's MCP search stays in globex", tenantsOf(mcpScoped.body?.items), "globex");
+  check("#6 patched: MCP search backend saw bob", mcpScoped.effective_principal, "u-bob");
+  check("#6 search filters by text", (await rest("GET", "/api/invoices/search?q=glob", "user_a")).body.items.map((i) => i.id).join(","), "inv-1001");
+  check("#6 admin search spans tenants", tenantsOf((await rest("GET", "/api/invoices/search?q=", "admin")).body.items), "acme,globex");
   check("#5 patched: bob gets only his invoices via MCP", forwarded.body?.items?.map((i) => i.id).join(","), "inv-2001");
   check("MCP delete_employee user_a", await toolStatus("user_a", "delete_employee", { employee_id: "emp-02" }), 403);
 } catch (err) {

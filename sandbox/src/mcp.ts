@@ -107,6 +107,20 @@ export function buildMcpServer(user: User | undefined, authorization: string | u
   );
 
   server.registerTool(
+    "search_invoices",
+    {
+      title: "Search invoices",
+      description: "Search invoices in the caller's company by id or customer name. Backed by GET /api/invoices/search.",
+      inputSchema: { q: z.string().max(100).default("").describe("Text to match against invoice id or customer; empty matches all") },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ q }) => {
+      if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
+      return fromBackend(await callBackend(`/api/invoices/search?q=${encodeURIComponent(q)}`, authorization));
+    },
+  );
+
+  server.registerTool(
     "list_employees",
     {
       title: "List employees",

@@ -17,6 +17,21 @@ restRouter.get("/invoices", requireAuth, (req, res) => {
 });
 
 /**
+ * MISCONFIG #6 — cross-tenant over-sharing (toggle: crossTenantSearch).
+ * Search by id or customer name. Users may search their whole tenant (not
+ * just their own invoices); admins and the service account see all tenants.
+ * Vulnerable: the tenant filter is missing, so everyone searches everything.
+ * Registered before /invoices/:id so "search" isn't treated as an id.
+ */
+restRouter.get("/invoices/search", requireAuth, (req, res) => {
+  const u = req.user!;
+  const q = String(req.query.q ?? "").toLowerCase();
+  const matches = INVOICES.filter((i) => !q || i.id.includes(q) || i.customer.toLowerCase().includes(q));
+  const items = toggles.crossTenantSearch || isPlatformWide(u) ? matches : matches.filter((i) => i.tenant_id === u.tenant_id);
+  res.json({ items });
+});
+
+/**
  * MISCONFIG #2 — BOLA / IDOR (toggle: bolaInvoice).
  * Vulnerable: any authenticated user can fetch any invoice by id.
  * Patched:    only the owner or an admin; others get 403.

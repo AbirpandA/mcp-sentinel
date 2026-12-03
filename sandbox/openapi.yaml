@@ -68,6 +68,33 @@ paths:
                     items: { $ref: "#/components/schemas/Invoice" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/invoices/search:
+    get:
+      operationId: searchInvoices
+      tags: [invoices]
+      x-required-role: user
+      description: >-
+        Search invoices by id or customer. Users see their own tenant's invoices;
+        admins see all tenants. (Misconfig #6 removes the tenant filter.)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+          example: ""
+      responses:
+        "200":
+          description: Matching invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invoice" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/invoices/{id}:
     get:
       operationId: getInvoice
@@ -178,6 +205,8 @@ paths:
                 bolaInvoice: { type: boolean }
                 bflaAdmin: { type: boolean }
                 rugPull: { type: boolean }
+                confusedDeputy: { type: boolean }
+                crossTenantSearch: { type: boolean }
               additionalProperties: false
       responses:
         "200":
@@ -266,17 +295,19 @@ components:
         message: { type: string }
     User:
       type: object
-      required: [id, name, email, role]
+      required: [id, name, email, role, tenant_id]
       properties:
         id: { type: string }
         name: { type: string }
         email: { type: string, format: email }
-        role: { type: string, enum: [admin, user] }
+        role: { type: string, enum: [admin, user, service] }
+        tenant_id: { type: string, enum: [acme, globex] }
     Invoice:
       type: object
-      required: [id, owner_id, customer, amount_cents, currency, status, issued_at]
+      required: [id, tenant_id, owner_id, customer, amount_cents, currency, status, issued_at]
       properties:
         id: { type: string }
+        tenant_id: { type: string, enum: [acme, globex] }
         owner_id: { type: string }
         customer: { type: string }
         amount_cents: { type: integer }
