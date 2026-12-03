@@ -1,0 +1,23 @@
+# Policy for the CVE-2026-52869 fixture: the unmodified official Python MCP SDK.
+# Only the session-binding probe matters here; there is no REST API.
+# The MCP URL is passed with --mcp so one policy covers both SDK versions.
+version: 1
+
+target:
+  base_url: http://127.0.0.1:9101          # required by the policy format; no REST rules
+  mcp_url: http://127.0.0.1:9101/mcp
+
+roles:
+  alice: { auth: { type: bearer, token: alice-token } }
+  bob:   { auth: { type: bearer, token: bob-token } }
+
+rules: []
+
+probes:
+  session_binding:            # mcp_url defaults to the scan's MCP endpoint
+    owner_role: alice
+    attacker_role: bob
+    tool: whoami
+
+mcp:
+  pin_with_role: alice
