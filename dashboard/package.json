@@ -1,0 +1,29 @@
+{
+  "name": "mcp-sentinel-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP Sentinel Control Room: live audit dashboard. Talks only to the local engine API.",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5",
+    "@fontsource/ibm-plex-sans": "^5",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.1",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.3.1",
+    "typescript": "^5",
+    "vitest": "4.1.11"
+  }
+}

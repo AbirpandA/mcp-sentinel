@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/*
+ * Control Room tokens. Slate surfaces stay quiet so the three verdict colours
+ * (pass / fail / error) and the identity blue carry all the meaning.
+ */
+@theme {
+  --color-canvas: #131a23;
+  --color-surface: #1b2430;
+  --color-raised: #222d3b;
+  --color-line: #2a3544;
+  --color-ink: #d9e0e8;
+  --color-muted: #8592a3;
+  --color-pass: #2fbf7a;
+  --color-fail: #f0525a;
+  --color-error: #e4a63a;
+  --color-identity: #6fa8e6;
+
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+html {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-identity);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Newly streamed matrix cells settle in once; the only ambient motion on the page. */
+@keyframes cell-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+.cell-in {
+  animation: cell-in 220ms ease-out;
+}
+
+/* Printing gives the audit report: hide controls, light paper colours. */
+@media print {
+  html, body { background: #fff; color: #111; }
+  .no-print { display: none !important; }
+  .print-plain { background: transparent !important; border-color: #bbb !important; color: #111 !important; }
+}
