@@ -56,8 +56,10 @@ type job struct {
 }
 
 // Run executes all checks and returns ordered cells plus findings.
-// onCell, if non-nil, is called (from one goroutine at a time) as each
-// rule's row is evaluated, enabling live streaming.
+// onCell, if non-nil, receives each rule's row as soon as that rule's last
+// check returns (rows arrive in completion order; calls never overlap), so a
+// slow endpoint doesn't hold back the rest of the live matrix. The returned
+// cells and findings are always in policy order.
 func (r *Runner) Run(ctx context.Context, rules []policy.Rule, onCell func(model.Cell)) ([]model.Cell, []model.Finding) {
 	if r.Concurrency <= 0 {
 		r.Concurrency = 8
@@ -76,10 +78,46 @@ func (r *Runner) Run(ctx context.Context, rules []policy.Rule, onCell func(model
 	}
 
 	obs := make([]map[string]Observation, len(rules))
+	remaining := make([]int, len(rules))
 	for i := range obs {
 		obs[i] = map[string]Observation{}
 	}
-	var mu sync.Mutex
+	for _, j := range jobs {
+		remaining[j.rule]++
+	}
+	ruleCells := make([][]model.Cell, len(rules))
+	ruleFindings := make([][]model.Finding, len(rules))
+	var mu sync.Mutex     // guards obs and remaining
+	var emitMu sync.Mutex // serializes Evaluate + onCell so callers see one rule's row at a time
+
+	// finish evaluates rule i and streams its row. Called exactly once per
+	// rule, by whichever goroutine records the rule's last observation.
+	finish := func(i int) {
+		emitMu.Lock()
+		defer emitMu.Unlock()
+		ruleCells[i], ruleFindings[i] = Evaluate(rules[i], r.Roles, obs[i])
+		if onCell != nil {
+			for _, cell := range ruleCells[i] {
+				onCell(cell)
+			}
+		}
+	}
+	// record stores an observation and finishes the rule if it was the last one.
+	record := func(j job, o Observation) {
+		mu.Lock()
+		obs[j.rule][j.role] = o
+		remaining[j.rule]--
+		done := remaining[j.rule] == 0
+		mu.Unlock()
+		if done {
+			finish(j.rule)
+		}
+	}
+	for i := range rules {
+		if remaining[i] == 0 {
+			finish(i) // a rule no role is checked against still gets evaluated
+		}
+	}
 
 	var tick <-chan time.Time
 	if r.RPS > 0 {
@@ -102,9 +140,7 @@ func (r *Runner) Run(ctx context.Context, rules []policy.Rule, onCell func(model
 		case <-ctx.Done():
 		}
 		if ctx.Err() != nil {
-			mu.Lock()
-			obs[j.rule][j.role] = Observation{Err: ctx.Err()}
-			mu.Unlock()
+			record(j, Observation{Err: ctx.Err()})
 			continue
 		}
 		wg.Add(1)
@@ -113,24 +149,17 @@ func (r *Runner) Run(ctx context.Context, rules []policy.Rule, onCell func(model
 			defer func() { <-sem }()
 			o := r.execute(ctx, rules[j.rule], j.role)
 			r.Log.Debug("check", "rule", rules[j.rule].ID, "role", j.role, "status", o.Status, "err", o.Err)
-			mu.Lock()
-			obs[j.rule][j.role] = o
-			mu.Unlock()
+			record(j, o)
 		}(j)
 	}
 	wg.Wait()
 
+	// Results are returned in policy order, whatever order rules finished in.
 	var cells []model.Cell
 	var findings []model.Finding
-	for i, rule := range rules {
-		c, f := Evaluate(rule, r.Roles, obs[i])
-		for _, cell := range c {
-			if onCell != nil {
-				onCell(cell)
-			}
-		}
-		cells = append(cells, c...)
-		findings = append(findings, f...)
+	for i := range rules {
+		cells = append(cells, ruleCells[i]...)
+		findings = append(findings, ruleFindings[i]...)
 	}
 	return cells, findings
 }

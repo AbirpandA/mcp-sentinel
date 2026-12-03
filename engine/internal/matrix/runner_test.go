@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -224,5 +225,52 @@ func TestRunnerRateLimit(t *testing.T) {
 	// 4 checks at 20/s need at least ~3 ticks of 50ms before the last starts.
 	if el := time.Since(start); el < 150*time.Millisecond {
 		t.Errorf("rate limit not applied: 4 checks finished in %s", el)
+	}
+}
+
+// TestRunnerStreamsEachRuleAsSoonAsItFinishes proves cells are emitted per
+// rule, not after the whole matrix: the slow rule's server only answers once
+// the fast rule's cells have been streamed (or gives up after 2s).
+func TestRunnerStreamsEachRuleAsSoonAsItFinishes(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	var lateAnswers atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /fast", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{}`)
+	})
+	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-time.After(2 * time.Second):
+			lateAnswers.Add(1)
+		}
+		fmt.Fprint(w, `{}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	all := map[string]string{"admin": "allow", "user_a": "allow", "user_b": "allow", "anon": "allow"}
+	slow := policy.Rule{ID: "slow", Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/slow"}, Expect: all, Severity: "low"}
+	fast := policy.Rule{ID: "fast", Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/fast"}, Expect: all, Severity: "low"}
+
+	r := &Runner{BaseURL: srv.URL, HTTP: srv.Client(), Roles: roles(), Concurrency: 8, Timeout: 5 * time.Second}
+	var order []string
+	cells, _ := r.Run(context.Background(), []policy.Rule{slow, fast}, func(c model.Cell) {
+		order = append(order, c.RuleID)
+		if c.RuleID == "fast" {
+			releaseOnce.Do(func() { close(release) })
+		}
+	})
+
+	if n := lateAnswers.Load(); n != 0 {
+		t.Errorf("%d slow responses waited for the timeout: fast rule was not streamed before slow rule finished", n)
+	}
+	if want := "fast,fast,fast,fast,slow,slow,slow,slow"; strings.Join(order, ",") != want {
+		t.Errorf("stream order = %v, want %s", order, want)
+	}
+	// Returned cells stay in policy (rule) order regardless of finish order.
+	if cells[0].RuleID != "slow" || cells[4].RuleID != "fast" {
+		t.Errorf("returned cells not in rule order: first=%s fifth=%s", cells[0].RuleID, cells[4].RuleID)
 	}
 }
