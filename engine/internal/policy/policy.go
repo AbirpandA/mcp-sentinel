@@ -29,13 +29,39 @@ type Policy struct {
 	Roles   Roles     `yaml:"roles"`
 	Rules   []Rule    `yaml:"rules"`
 	MCP     MCPConfig `yaml:"mcp"`
+	Probes  Probes    `yaml:"probes"`
 	Path    string    `yaml:"-"` // absolute path of the policy file
 }
 
+// Probes configures identity checks that aren't plain (rule x role) calls.
+type Probes struct {
+	SessionBinding *SessionBindingProbe `yaml:"session_binding"`
+}
+
+// SessionBindingProbe: open a stateful MCP session as OwnerRole, then replay
+// its Mcp-Session-Id with AttackerRole's credentials. The server must refuse.
+type SessionBindingProbe struct {
+	MCPURL       string         `yaml:"mcp_url"` // stateful endpoint; default target.mcp_url
+	OwnerRole    string         `yaml:"owner_role"`
+	AttackerRole string         `yaml:"attacker_role"`
+	Tool         string         `yaml:"tool"` // a read-only tool, e.g. whoami
+	Arguments    map[string]any `yaml:"arguments"`
+}
+
+// OAuthTarget configures the token-audience probe: mint a token for
+// ForeignResource as ClientRole and check that the MCP server rejects it.
+type OAuthTarget struct {
+	TokenURL        string `yaml:"token_url"`
+	Resource        string `yaml:"resource"`
+	ForeignResource string `yaml:"foreign_resource"`
+	ClientRole      string `yaml:"client_role"`
+}
+
 type Target struct {
-	BaseURL string `yaml:"base_url"`
-	MCPURL  string `yaml:"mcp_url"`
-	OpenAPI string `yaml:"openapi"` // resolved relative to the policy file
+	BaseURL string       `yaml:"base_url"`
+	MCPURL  string       `yaml:"mcp_url"`
+	OpenAPI string       `yaml:"openapi"` // resolved relative to the policy file
+	OAuth   *OAuthTarget `yaml:"oauth"`
 }
 
 type Auth struct {
@@ -54,6 +80,9 @@ type Role struct {
 	// and remediation wording.
 	Level string `yaml:"level"`
 	Auth  Auth   `yaml:"auth"`
+	// Attrs are facts about the test identity used by row-level checks,
+	// e.g. {tenant: globex, user_id: u-bob}.
+	Attrs map[string]string `yaml:"attrs"`
 }
 
 // Headers returns the HTTP headers that authenticate as this role.
@@ -129,9 +158,33 @@ type Rule struct {
 	Severity                string            `yaml:"severity"`
 	OwaspMcpID              string            `yaml:"owasp_mcp_id"`
 	RemediationHint         string            `yaml:"remediation_hint"`
+	// RowOwner requires every row returned to an allowed role to belong to it.
+	RowOwner *RowOwner `yaml:"row_owner"`
+	// ParityWith (MCP rules only) names the REST rule this tool wraps; the tool
+	// must never grant a role more than that REST endpoint does.
+	ParityWith string `yaml:"parity_with"`
 	// Unsafe must be set to run a REST rule with a non-GET/HEAD/OPTIONS method.
 	Unsafe    bool `yaml:"unsafe"`
 	Generated bool `yaml:"-"` // produced by the planner from OpenAPI x-required-role
+}
+
+// RowOwner: any returned object carrying Field must have the value of the
+// caller's Attrs[EqualsRoleAttr]. ExemptRoles (e.g. a platform admin) may see
+// every row.
+type RowOwner struct {
+	Field          string   `yaml:"field"`
+	EqualsRoleAttr string   `yaml:"equals_role_attr"`
+	ExemptRoles    []string `yaml:"exempt_roles"`
+}
+
+// Exempt reports whether role may see rows owned by anyone.
+func (o *RowOwner) Exempt(role string) bool {
+	for _, r := range o.ExemptRoles {
+		if r == role {
+			return true
+		}
+	}
+	return false
 }
 
 // ConcretePath substitutes params into the REST path template.
@@ -232,6 +285,29 @@ func (p *Policy) normalize() error {
 		seen[r.ID] = true
 	}
 
+	byID := map[string]*Rule{}
+	for i := range p.Rules {
+		byID[p.Rules[i].ID] = &p.Rules[i]
+	}
+	for _, r := range p.Rules {
+		if r.ParityWith == "" {
+			continue
+		}
+		if r.Resource.Kind != KindMCP {
+			return fmt.Errorf("rule %s: parity_with is only valid on mcp_tool rules", r.ID)
+		}
+		twin, ok := byID[r.ParityWith]
+		if !ok {
+			return fmt.Errorf("rule %s: parity_with: unknown rule %q", r.ID, r.ParityWith)
+		}
+		if twin.Resource.Kind != KindREST {
+			return fmt.Errorf("rule %s: parity_with must reference a rest rule (%s is %s)", r.ID, twin.ID, twin.Resource.Kind)
+		}
+	}
+	if err := p.validateIdentityProbes(); err != nil {
+		return err
+	}
+
 	if p.MCP.PinWithRole == "" {
 		p.MCP.PinWithRole = p.Roles.Order[0]
 	}
@@ -247,6 +323,42 @@ func (p *Policy) normalize() error {
 	for _, pat := range p.MCP.Hygiene.FlagDescriptionPatterns {
 		if _, err := regexp.Compile(pat); err != nil {
 			return fmt.Errorf("mcp.hygiene.flag_description_patterns: %w", err)
+		}
+	}
+	return nil
+}
+
+func (p *Policy) validateIdentityProbes() error {
+	if o := p.Target.OAuth; o != nil {
+		if o.TokenURL == "" || o.Resource == "" || o.ForeignResource == "" {
+			return fmt.Errorf("target.oauth needs token_url, resource and foreign_resource")
+		}
+		role, ok := p.Roles.ByName[o.ClientRole]
+		if !ok {
+			return fmt.Errorf("target.oauth.client_role: unknown role %q", o.ClientRole)
+		}
+		if role.Level == LevelAnonymous {
+			return fmt.Errorf("target.oauth.client_role must be an authenticated role")
+		}
+	}
+	if sb := p.Probes.SessionBinding; sb != nil {
+		const where = "probes.session_binding"
+		if sb.Tool == "" {
+			return fmt.Errorf("%s.tool is required (a read-only tool such as whoami)", where)
+		}
+		for _, name := range []string{sb.OwnerRole, sb.AttackerRole} {
+			if _, ok := p.Roles.ByName[name]; !ok {
+				return fmt.Errorf("%s: unknown role %q", where, name)
+			}
+		}
+		if sb.OwnerRole == sb.AttackerRole {
+			return fmt.Errorf("%s: owner_role and attacker_role must differ", where)
+		}
+		if p.Roles.ByName[sb.OwnerRole].Level == LevelAnonymous || p.Roles.ByName[sb.AttackerRole].Level == LevelAnonymous {
+			return fmt.Errorf("%s: owner_role and attacker_role must be authenticated roles", where)
+		}
+		if sb.Arguments == nil {
+			sb.Arguments = map[string]any{}
 		}
 	}
 	return nil
@@ -300,6 +412,24 @@ func (p *Policy) ValidateRule(r *Rule) error {
 	}
 	if r.OwaspMcpID == "" {
 		r.OwaspMcpID = "MCP07"
+	}
+	if o := r.RowOwner; o != nil {
+		if o.Field == "" || o.EqualsRoleAttr == "" {
+			return fmt.Errorf("%s: row_owner.field and row_owner.equals_role_attr are required", where)
+		}
+		for _, name := range o.ExemptRoles {
+			if _, ok := p.Roles.ByName[name]; !ok {
+				return fmt.Errorf("%s: row_owner.exempt_roles: unknown role %q", where, name)
+			}
+		}
+		for role, v := range r.Expect {
+			if v != Allow || o.Exempt(role) {
+				continue
+			}
+			if p.Roles.ByName[role].Attrs[o.EqualsRoleAttr] == "" {
+				return fmt.Errorf("%s: row_owner: role %s has no attrs.%s (add it, or list the role in exempt_roles)", where, role, o.EqualsRoleAttr)
+			}
+		}
 	}
 	if r.Title == "" {
 		r.Title = r.Resource.Label()

@@ -105,3 +105,110 @@ func TestTokenEnv(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func loadString(t *testing.T, body string) (*Policy, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "roles.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}
+
+const identityPolicy = `
+target:
+  base_url: http://localhost:4000
+  mcp_url: http://localhost:4000/mcp
+  oauth:
+    token_url: http://localhost:4000/oauth/token
+    resource: http://localhost:4000/mcp
+    foreign_resource: http://localhost:4000/other-api
+    client_role: user_b
+roles:
+  admin:  { auth: { type: bearer, token: a } }
+  user_a: { auth: { type: bearer, token: ua }, attrs: { tenant: acme, user_id: u-alice } }
+  user_b: { auth: { type: bearer, token: ub }, attrs: { tenant: globex, user_id: u-bob } }
+  anon:   { auth: { type: none } }
+rules:
+  - id: rest-list
+    resource: { kind: rest, method: GET, path: /api/invoices }
+    expect: { admin: allow, user_a: allow, user_b: allow, anon: deny }
+    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }
+  - id: mcp-list
+    resource: { kind: mcp_tool, name: list_invoices }
+    expect: { admin: allow, user_a: allow, user_b: allow, anon: deny }
+    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }
+    parity_with: rest-list
+probes:
+  session_binding:
+    mcp_url: http://localhost:4000/mcp/stateful
+    owner_role: user_a
+    attacker_role: user_b
+    tool: whoami
+`
+
+func TestIdentityFieldsParse(t *testing.T) {
+	p, err := loadString(t, identityPolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Roles.ByName["user_b"].Attrs["tenant"]; got != "globex" {
+		t.Errorf("user_b tenant attr = %q", got)
+	}
+	ro := p.Rules[0].RowOwner
+	if ro == nil || ro.Field != "owner_id" || ro.EqualsRoleAttr != "user_id" || len(ro.ExemptRoles) != 1 {
+		t.Errorf("row_owner = %+v", ro)
+	}
+	if p.Rules[1].ParityWith != "rest-list" {
+		t.Errorf("parity_with = %q", p.Rules[1].ParityWith)
+	}
+	if o := p.Target.OAuth; o == nil || o.ClientRole != "user_b" || o.ForeignResource != "http://localhost:4000/other-api" {
+		t.Errorf("oauth = %+v", o)
+	}
+	sb := p.Probes.SessionBinding
+	if sb == nil || sb.OwnerRole != "user_a" || sb.AttackerRole != "user_b" || sb.Tool != "whoami" || sb.MCPURL != "http://localhost:4000/mcp/stateful" {
+		t.Errorf("session_binding = %+v", sb)
+	}
+	if sb.Arguments == nil {
+		t.Error("session_binding.arguments should default to an empty object")
+	}
+	if !p.Rules[0].RowOwner.Exempt("admin") || p.Rules[0].RowOwner.Exempt("user_a") {
+		t.Error("Exempt() wrong")
+	}
+}
+
+func TestIdentityFieldValidation(t *testing.T) {
+	cases := map[string]struct{ from, to, want string }{
+		"row_owner without field":          {"row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }\n  - id: mcp-list", "row_owner: { equals_role_attr: user_id, exempt_roles: [admin] }\n  - id: mcp-list", "row_owner.field"},
+		"row_owner attr missing on a role": {"user_b: { auth: { type: bearer, token: ub }, attrs: { tenant: globex, user_id: u-bob } }", "user_b: { auth: { type: bearer, token: ub }, attrs: { tenant: globex } }", `role user_b has no attrs.user_id`},
+		"row_owner unknown exempt role":    {"exempt_roles: [admin] }\n  - id: mcp-list", "exempt_roles: [root] }\n  - id: mcp-list", `exempt_roles: unknown role "root"`},
+		"parity_with unknown rule":         {"parity_with: rest-list", "parity_with: rest-ghost", `parity_with: unknown rule "rest-ghost"`},
+		"parity_with must point to REST":   {"parity_with: rest-list", "parity_with: mcp-list", "parity_with must reference a rest rule"},
+		"oauth unknown client role":        {"client_role: user_b", "client_role: ghost", `target.oauth.client_role: unknown role "ghost"`},
+		"oauth missing foreign resource":   {"    foreign_resource: http://localhost:4000/other-api\n", "", "target.oauth needs token_url, resource and foreign_resource"},
+		"session probe same roles":         {"attacker_role: user_b", "attacker_role: user_a", "owner_role and attacker_role must differ"},
+		"session probe anonymous attacker": {"attacker_role: user_b", "attacker_role: anon", "must be authenticated roles"},
+		"session probe unknown owner":      {"owner_role: user_a", "owner_role: ghost", `unknown role "ghost"`},
+		"session probe without tool":       {"    tool: whoami\n", "", "probes.session_binding.tool"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Replace(identityPolicy, tc.from, tc.to, 1)
+			if body == identityPolicy {
+				t.Fatalf("test setup: %q not found in policy", tc.from)
+			}
+			_, err := loadString(t, body)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParityRuleMustBeMCP(t *testing.T) {
+	body := strings.Replace(identityPolicy, "    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }\n  - id: mcp-list",
+		"    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }\n    parity_with: rest-list\n  - id: mcp-list", 1)
+	if _, err := loadString(t, body); err == nil || !strings.Contains(err.Error(), "parity_with is only valid on mcp_tool rules") {
+		t.Errorf("err = %v", err)
+	}
+}
