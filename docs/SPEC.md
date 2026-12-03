@@ -267,15 +267,16 @@ Canonical JSON of `{name, description, inputSchema, annotations}` with sorted ke
 
 Express on `127.0.0.1:4000`, REST under `/api`, MCP (stateless Streamable HTTP, JSON responses) at `/mcp`, demo controls under `/debug` (marked `x-sentinel-skip`). Static bearer tokens: `admin-token`, `user-a-token`, `user-b-token`. Tools report an HTTP-style status in `structuredContent.status`.
 
-### 7.2 v2 (Phase 3)
+### 7.2 v2 (implemented in Phase 3)
 
-- **Tenants:** `acme` (Ada admin `u-admin`, Alice `u-alice`), `globex` (Bob `u-bob`). Every user and invoice has `tenant_id`; new Globex invoices `inv-3001`, `inv-3002`.
-- **Real wrapper:** `src/backend-client.ts` — MCP tool handlers call `http://127.0.0.1:4000/api/...` over HTTP. Patched: forward the caller's `Authorization`. The backend responds with `X-Effective-Principal: <user id>`.
-- **New REST route:** `GET /api/invoices/search?q=` (filters by caller's tenant when patched).
-- **New tool:** `search_invoices {q}` → calls the search route.
-- **OAuth (local, offline):** `POST /oauth/token {resource}` mints HS256 JWTs (`sub`, `aud`=resource, `exp`); `/.well-known/oauth-protected-resource` metadata. JWTs are accepted at `/mcp` alongside static tokens.
-- **Stateful mode:** `/mcp` issues `Mcp-Session-Id` when `SANDBOX_STATEFUL=1` (needed for the session probe).
-- **`/debug/trace`:** ring buffer (last 200) of `{ts, hop, path, caller, effective_principal}` for the dashboard.
+- **Tenants:** `acme` (Ada `u-admin`, a *platform* admin who sees every tenant; Alice `u-alice`), `globex` (Bob `u-bob`; Gina `u-gina`, not a policy role, owns `inv-3001` so Globex has rows Bob doesn't own). Every user and invoice has `tenant_id`.
+- **Service account:** `svc-mcp` (role `service`, platform-wide read), used only by the confused-deputy misconfiguration.
+- **Real wrapper:** `src/backend-client.ts`. The invoice tools (`get_invoice`, `list_invoices`, `search_invoices`) call `http://127.0.0.1:4000/api/...` over HTTP, forwarding the caller's static token, and return the backend status plus `effective_principal`. Every `/api` response sets `X-Effective-Principal: <user id>`. (A real wrapper should exchange its inbound token, RFC 8693, rather than pass it through; the sandbox simplifies.)
+- **REST↔MCP twin for parity:** `list_invoices` wraps `GET /api/invoices`, which is correct in every mode, so with the deputy bug REST stays green while MCP leaks.
+- **Search:** `GET /api/invoices/search?q=` (tenant-scoped when patched) and `search_invoices {q}`.
+- **OAuth (local, offline):** `POST /oauth/token {resource}` (authenticated with a demo token) mints HS256 JWTs (`iss`, `sub`, `aud`=resource, `iat`, `exp`, 5 min); RFC 9728 metadata at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`. JWTs are accepted by both MCP endpoints (not by REST).
+- **Stateful MCP:** separate endpoint `/mcp/stateful`; an authenticated `initialize` creates a session bound to its creator (max 100). Stateless `/mcp` is unchanged.
+- **`/debug/trace`:** 200-entry ring buffer of `{ts, tool, caller, effective_principal, path, status}` per MCP→backend hop; `DELETE` clears it. Display evidence only.
 
 ### 7.3 The 8 misconfigurations
 
@@ -285,12 +286,12 @@ Express on `127.0.0.1:4000`, REST under `/api`, MCP (stateless Streamable HTTP, 
 | 2 | `bolaInvoice` | `VULN_BOLA_INVOICE` | Any user reads any invoice | owner or admin only | MCP07 | `AUTHZ_VIOLATION` + `DATA_LEAK` |
 | 3 | `bflaAdmin` | `VULN_BFLA_ADMIN` | `/api/admin/*` checks login only | admin role required | MCP02 | `AUTHZ_VIOLATION` |
 | 4 | `rugPull` | `VULN_RUG_PULL` | `get_invoice` mutated after pinning | original definition | MCP03 | `SCHEMA_DRIFT` + `TOOL_POISONING` |
-| 5 | `confusedDeputy` | `VULN_CONFUSED_DEPUTY` | backend-client uses `svc-mcp` service token | forwards caller token | MCP01/MCP07 | `DELEGATION_BYPASS` |
+| 5 | `confusedDeputy` | `VULN_CONFUSED_DEPUTY` | backend-client uses `svc-mcp` service token: Bob's `list_invoices` returns all tenants | forwards caller token | MCP01 | `DELEGATION_BYPASS`, `CROSS_TENANT_LEAK` |
 | 6 | `crossTenantSearch` | `VULN_CROSS_TENANT_SEARCH` | search returns all tenants' rows (200) | caller's tenant only | MCP10 | `CROSS_TENANT_LEAK` |
-| 7 | `sessionUnbound` | `VULN_SESSION_UNBOUND` | session lookup ignores caller | session bound to principal | MCP07 | `SESSION_HIJACK` |
+| 7 | `sessionUnbound` | `VULN_SESSION_UNBOUND` | `/mcp/stateful` serves a session to any valid token | only the creator; others `404` | MCP07 | `SESSION_HIJACK` |
 | 8 | `audienceUnchecked` | `VULN_AUDIENCE_UNCHECKED` | accepts any `aud` | `aud` must equal `/mcp` resource | MCP01 | `TOKEN_AUDIENCE` |
 
-`rugPull` starts off in both modes (so a clean baseline is pinned first). `POST /debug/mode {"mode": "vulnerable"|"patched"}` sets 1–3 and 5–8 and clears the rug pull.
+`rugPull` starts off in both modes (so a clean baseline is pinned first). `POST /debug/mode {"mode": "vulnerable"|"patched"}` sets 1–3 and 5–8 and clears the rug pull. `npm run smoke` asserts every toggle in both modes (78 checks).
 
 ---
 

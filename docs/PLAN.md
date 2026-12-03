@@ -11,8 +11,8 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | 0. Foundations | v1 sandbox + CLI engine | ✅ Done |
 | 1. Docs and test baseline | README, requirements, spec, plan; tests for untested packages | ✅ Done |
 | 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | ✅ Done |
-| 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | 🚧 Next |
-| 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | 🗓 |
+| 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | ✅ Done |
+| 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | 🚧 Next |
 | 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🗓 |
 | 6. Dashboard | Control Room with live matrix and Identity Hop view | 🗓 |
 | 7. Demo and submission | Script, slides, dry runs, video | 🗓 |
@@ -75,19 +75,19 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] **`audit serve`** (`internal/api/`, `cmd/audit/main.go`): endpoints and SSE per [SPEC §5](SPEC.md#5-engine-api-contract-audit-serve-implemented-in-phase-2); allowlisted `/api/demo/*` proxy; CORS for `:3000` only; `409` while a scan runs; bind 127.0.0.1. `httptest` test for each endpoint.
 - **Exit met:** against the real sandbox, 44 cells streamed over ~0.85 s, then findings and `scan_finished`; full demo through the API (30/100 F → rug pull 0/100 F → patch 100/100 A); foreign-origin POST 403, non-allowlisted demo path 404, non-loopback `--addr` refused. API coverage 86%.
 
-## Phase 3 — Sandbox v2
+## Phase 3 — Sandbox v2 ✅
 
 **Goal:** the sandbox behaves like a real MCP wrapper over a multi-tenant API, so identity can actually be lost at the hop. Design: [SPEC §7](SPEC.md#7-sandbox-design-sandbox).
 
-- [ ] Tenants (`src/data.ts`): `acme` (Ada, Alice), `globex` (Bob); `tenant_id` on users and invoices.
-- [ ] `src/backend-client.ts`: MCP tools call `/api/*` over HTTP, forwarding the caller's token; backend sets `X-Effective-Principal`.
-- [ ] `confusedDeputy` toggle (service token instead of caller token).
-- [ ] `GET /api/invoices/search` + `search_invoices` tool + `crossTenantSearch` toggle.
-- [ ] Stateful `/mcp` mode + `sessionUnbound` toggle.
-- [ ] `src/oauth.ts`: local HS256 issuer, protected-resource metadata, `audienceUnchecked` toggle.
-- [ ] `/debug/trace` ring buffer (display only).
-- [ ] Each item lands with its smoke assertion; update `openapi.yaml` and `sandbox/README.md`.
-- **Exit:** `npm run smoke` green for all 8 toggles in both modes.
+- [x] Tenants (`src/data.ts`): `acme` (Ada, Alice), `globex` (Bob); `tenant_id` on users and invoices.
+- [x] `src/backend-client.ts`: MCP tools call `/api/*` over HTTP, forwarding the caller's token; backend sets `X-Effective-Principal`.
+- [x] `confusedDeputy` toggle (service token instead of caller token), with new `list_invoices` tool as the REST↔MCP twin.
+- [x] `GET /api/invoices/search` + `search_invoices` tool + `crossTenantSearch` toggle.
+- [x] Stateful MCP at `/mcp/stateful` (stateless `/mcp` unchanged) + `sessionUnbound` toggle.
+- [x] `src/oauth.ts`: local HS256 issuer, protected-resource metadata, `audienceUnchecked` toggle.
+- [x] `/debug/trace` ring buffer (display only).
+- [x] Each item lands with its smoke assertion; update `openapi.yaml` and `sandbox/README.md`.
+- **Exit met:** `npm run smoke` green with 78 checks covering all 8 toggles in both modes; every by-hand command in `sandbox/README.md` verified in zsh. Engine demo: vulnerable 20/100 (MCP `get_invoice` now inherits BOLA), rug pull 0/100, patched 100/100. #5–#8 are not detected yet: they return normal 200s, which is what Phase 4 fixes.
 
 ## Phase 4 — Identity checks (the differentiator)
 

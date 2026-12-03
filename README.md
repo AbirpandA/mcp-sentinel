@@ -164,32 +164,34 @@ Finding IDs are stable across scans (for example `AUTHZ-<rule>-<role>` or `DRIFT
 
 ## Expected results
 
-### Today (v1 CLI against the sandbox)
+### Today (CLI and API against the sandbox)
 
-These are real outputs from scanning the sandbox.
+These are real outputs from scanning the sandbox in vulnerable mode.
 
-**Vulnerable mode:** 9 findings, score **30/100 (F)**, exit code `1`:
+**Vulnerable mode:** 10 findings, score **20/100 (F)**, exit code `1`:
 
 ```
 PERMISSION MATRIX   (expected/observed status; ✔ pass ✘ fail ! error)
-RULE                             RESOURCE                       ADMIN        USER_A       USER_B       UNAUTHENTICATED
-rest-invoice-owner-only          GET /api/invoices/{id}         ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
-rest-invoice-owner-only-reverse  GET /api/invoices/{id}         ✔ allow/200  ✘ deny /200  ✔ allow/200  ✔ deny /401
-rest-admin-users                 GET /api/admin/users           ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
-rest-admin-payroll-export        GET /api/admin/payroll/export  ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
-rest-me-requires-auth            GET /api/me                    ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
-mcp-export-payroll-admin-only    mcp:export_payroll             ✔ allow/200  ✘ deny /200  ✘ deny /200  ✘ deny /200
-mcp-get-invoice-owner-only       mcp:get_invoice                ✔ allow/200  ✔ allow/200  ✔ deny /403  ✔ deny /401
-mcp-delete-employee-admin-only   mcp:delete_employee            ✔ allow/200  ✔ deny /403  ✔ deny /403  ✔ deny /401
+RULE                               RESOURCE                       ADMIN        USER_A       USER_B       UNAUTHENTICATED
+rest-invoice-owner-only            GET /api/invoices/{id}         ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
+rest-admin-payroll-export          GET /api/admin/payroll/export  ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
+mcp-export-payroll-admin-only      mcp:export_payroll             ✔ allow/200  ✘ deny /200  ✘ deny /200  ✘ deny /200
+mcp-get-invoice-owner-only         mcp:get_invoice                ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
+mcp-list-invoices-requires-auth    mcp:list_invoices              ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
+mcp-search-invoices-requires-auth  mcp:search_invoices            ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
+auto-searchInvoices                GET /api/invoices/search       ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
 ...
-FINDINGS (9)
+FINDINGS (10)
 SEVERITY  OWASP  ID                                                   ROLE             ISSUE
 CRITICAL  MCP07  AUTHZ-mcp-export-payroll-admin-only-unauthenticated  unauthenticated  unauthenticated permitted on mcp:export_payroll
 CRITICAL  MCP02  AUTHZ-rest-admin-payroll-export-user_a               user_a           user_a permitted on GET /api/admin/payroll/export
+HIGH      MCP07  AUTHZ-mcp-get-invoice-owner-only-user_b              user_b           user_b permitted on mcp:get_invoice
 HIGH      MCP07  AUTHZ-rest-invoice-owner-only-user_b                 user_b           user_b permitted on GET /api/invoices/{id}
 ...
-POSTURE SCORE 30/100 (F)   MCP02×4  MCP07×5
+POSTURE SCORE 20/100 (F)   MCP02×4  MCP07×6
 ```
+
+> **Look at the green rows.** In this exact run, Bob's `list_invoices` returned all four invoices from both companies (the confused deputy), and both search rows returned Acme invoices to Bob, who works at Globex. Every one of those cells is **✔ allow/200**, because a 200 is what an authenticated user is supposed to get. Status-code checks can't see this bug class. Phase 4's row-ownership and REST↔MCP parity checks turn these cells red, and the session and audience probes catch #7 and #8.
 
 **After a rug pull** (`POST /debug/rug-pull`): `get_invoice` changes, and the scan adds `SCHEMA_DRIFT` (with a field-by-field diff) and `TOOL_POISONING` findings, for **0/100 (F)**.
 
@@ -368,10 +370,10 @@ mcp:
 | Engine | SHA-256 tool pinning, drift diff, poisoning and hygiene checks | ✅ Done |
 | Engine | Concurrent, rate-limited role matrix with structural leak detection | ✅ Done |
 | Engine | Scoring, OWASP summary, terminal tables, JSON output, SQLite history, CI exit codes | ✅ Done |
-| Sandbox | REST + MCP server, 4 misconfigurations, `/debug` controls, smoke test | ✅ Done |
+| Sandbox | REST + MCP server, `/debug` controls, smoke test | ✅ Done |
 | Docs | README, requirements, rewritten spec, phase plan; tests for previously untested packages | ✅ Done |
 | Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | ✅ Done |
-| Sandbox | Tenants, MCP tools that call the REST API, 4 identity misconfigurations | 🗓 Phase 3 |
+| Sandbox | Tenants, MCP tools that call the REST API, 8 misconfigurations (4 identity-hop), hop trace, local OAuth, stateful MCP | ✅ Done |
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes | 🗓 Phase 4 |
 | Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
 | Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | 🗓 Phase 6 |
@@ -439,8 +441,8 @@ We'd rather be honest than oversell:
 | 0. Foundations | v1 sandbox + CLI engine | ✅ |
 | 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | ✅ |
 | 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | ✅ |
-| 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | 🚧 Next |
-| 4. Identity checks | Row ownership, parity, session and audience probes | 🗓 |
+| 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | ✅ |
+| 4. Identity checks | Row ownership, parity, session and audience probes | 🚧 Next |
 | 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🗓 |
 | 6. Dashboard | Control Room with Identity Hop view | 🗓 |
 | 7. Demo and submission | Script, slides, video | 🗓 |

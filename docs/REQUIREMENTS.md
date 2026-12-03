@@ -139,16 +139,16 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-SBX-2 | `bolaInvoice` | MCP07 | `GET /api/invoices/:id` returns other users' invoices | ✅ |
 | FR-SBX-3 | `bflaAdmin` | MCP02 | `/api/admin/*` only checks login, not role | ✅ |
 | FR-SBX-4 | `rugPull` | MCP03 | `get_invoice` description/schema mutated after pinning | ✅ |
-| FR-SBX-5 | `confusedDeputy` | MCP01 / MCP07 | MCP tools call the backend with a shared service token instead of the caller's | 🗓 P3 |
-| FR-SBX-6 | `crossTenantSearch` | MCP10 | `search_invoices` returns rows from all tenants with 200 | 🗓 P3 |
-| FR-SBX-7 | `sessionUnbound` | MCP07 | Stateful sessions are looked up without checking the caller | 🗓 P3 |
-| FR-SBX-8 | `audienceUnchecked` | MCP01 | Accepts tokens issued for another resource | 🗓 P3 |
+| FR-SBX-5 | `confusedDeputy` | MCP01 / MCP07 | MCP invoice tools call the backend with the `svc-mcp` service token instead of the caller's | ✅ |
+| FR-SBX-6 | `crossTenantSearch` | MCP10 | `GET /api/invoices/search` and `search_invoices` return rows from all tenants with 200 | ✅ |
+| FR-SBX-7 | `sessionUnbound` | MCP07 | `/mcp/stateful` sessions accept any valid token, not just their creator | ✅ |
+| FR-SBX-8 | `audienceUnchecked` | MCP01 | MCP accepts JWTs minted for another resource | ✅ |
 
 Common sandbox requirements:
-- Every toggle switchable at boot (env var) and at runtime (`/debug`), with vulnerable and patched modes. ✅ for 1–4, 🗓 P3 for 5–8.
-- MCP tools call the REST API over HTTP like a real wrapper; tenants `acme` (Ada admin, Alice) and `globex` (Bob). 🗓 P3
-- Demo-only evidence: `X-Effective-Principal` response header and `/debug/trace` ring buffer. The engine must not depend on these for verdicts. 🗓 P3
-- `npm run smoke` asserts each toggle in both modes. ✅ 1–4, 🗓 5–8.
+- Every toggle switchable at boot (env var) and at runtime (`/debug`), with vulnerable and patched modes. ✅
+- Invoice MCP tools call the REST API over HTTP like a real wrapper; tenants `acme` (Ada platform admin, Alice) and `globex` (Bob, Gina). ✅
+- Demo-only evidence: `X-Effective-Principal` response header, `effective_principal` in tool results and the `/debug/trace` ring buffer. The engine must not depend on these for verdicts. ✅
+- `npm run smoke` asserts each toggle in both modes (78 checks). ✅
 
 ---
 
@@ -275,17 +275,19 @@ mcp-sentinel/
 | Path | Logic it holds | Status |
 |---|---|---|
 | `src/index.ts` | Express app on 127.0.0.1:4000, `/mcp` Streamable HTTP wiring, startup banner | ✅ |
-| `src/config.ts` | Toggles, `TOGGLE_META` (env var, OWASP ID, summary), mode parsing | ✅ (4) / 🗓 P3 (+4) |
-| `src/data.ts` | Fixed fixtures: users, invoices, employees; tenants 🗓 P3 | ✅ / 🗓 |
+| `src/config.ts` | 8 toggles, `TOGGLE_META` (env var, OWASP ID, summary), mode parsing | ✅ |
+| `src/data.ts` | Fixed fixtures: tenants, users (incl. `svc-mcp`), invoices, employees; `isPlatformWide` | ✅ |
 | `src/auth.ts` | Bearer token → identity, auth middleware | ✅ |
-| `src/rest.ts` | REST routes: me, invoices, employees, admin (misconfigs 2, 3) | ✅ |
-| `src/mcp.ts` | MCP tools: `whoami`, `get_invoice`, `list_employees`, `export_payroll`, `delete_employee` (misconfigs 1, 4); `search_invoices` 🗓 P3 | ✅ / 🗓 |
-| `src/debug.ts` | `/debug/state`, `/debug/mode`, `/debug/toggles`, `/debug/rug-pull`; `/debug/trace` 🗓 P3 | ✅ / 🗓 |
-| `src/backend-client.ts` | MCP → REST HTTP client (forwards caller token or uses service token when `confusedDeputy`) | 🗓 P3 |
-| `src/oauth.ts` | Local HS256 token issuer + protected-resource metadata (`audienceUnchecked`) | 🗓 P3 |
+| `src/rest.ts` | REST routes: me, invoices, search, employees, admin (misconfigs 2, 3, 6) | ✅ |
+| `src/mcp.ts` | MCP tools: `whoami`, `get_invoice`, `list_invoices`, `search_invoices` (invoice tools wrap REST), `list_employees`, `export_payroll`, `delete_employee` (misconfigs 1, 4) | ✅ |
+| `src/debug.ts` | `/debug/state`, `/debug/mode`, `/debug/toggles`, `/debug/rug-pull`, `/debug/trace` | ✅ |
+| `src/backend-client.ts` | MCP → REST HTTP client (forwards caller token, or the service token when `confusedDeputy`); records hops | ✅ |
+| `src/sessions.ts` | Stateful `/mcp/stateful` endpoint, session store, principal binding (`sessionUnbound`) | ✅ |
+| `src/trace.ts` | Hop ring buffer behind `/debug/trace` | ✅ |
+| `src/oauth.ts` | Local HS256 token issuer, RFC 9728 metadata, JWT verification for MCP (`audienceUnchecked`) | ✅ |
 | `openapi.yaml` | REST surface with `x-required-role`, `x-sentinel-skip` on `/debug` | ✅ |
 | `roles.yaml` | Demo test policy (roles, rules, MCP pinning/hygiene config) | ✅ / 🗓 P4 extensions |
-| `scripts/smoke.mjs` | Boots on :4999, asserts each toggle in vulnerable and patched modes | ✅ |
+| `scripts/smoke.mjs` | Boots on :4999, asserts all 8 toggles in vulnerable and patched modes (78 checks) | ✅ |
 
 ### 6.3 Dashboard (`dashboard/`, P6)
 
