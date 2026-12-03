@@ -322,3 +322,26 @@ func TestRunIncludesSessionBindingProbe(t *testing.T) {
 		t.Errorf("findings %+v errors %v: want the stateless note and no errors", res.Findings, res.Errors)
 	}
 }
+
+func TestRunIncludesAudienceProbe(t *testing.T) {
+	srv := fakeTarget(t) // no token endpoint: the probe must say it couldn't run, never pass
+	path := writePolicy(t, srv.URL, srv.URL+"/mcp")
+	raw, _ := os.ReadFile(path)
+	withOAuth := strings.Replace(string(raw), "target: {", fmt.Sprintf("target:\n  oauth: { token_url: %q, resource: %q, foreign_resource: %q, client_role: user_a }\n  _x: {", srv.URL+"/oauth/token", srv.URL+"/mcp", srv.URL+"/other"), 1)
+	withOAuth = strings.Replace(withOAuth, "  _x: {", "  ", 1)
+	withOAuth = strings.Replace(withOAuth, fmt.Sprintf("   base_url: %q, mcp_url: %q }", srv.URL, srv.URL+"/mcp"), fmt.Sprintf("  base_url: %q\n  mcp_url: %q", srv.URL, srv.URL+"/mcp"), 1)
+	if err := os.WriteFile(path, []byte(withOAuth), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), openStore(t), Options{PolicyPath: path, Timeout: 2 * time.Second, Log: quiet})
+	if err != nil {
+		t.Fatalf("%v\npolicy:\n%s", err, withOAuth)
+	}
+	var minted bool
+	for _, e := range res.Errors {
+		minted = minted || strings.Contains(e, "probe-audience-own-token") && strings.Contains(e, "mint")
+	}
+	if !minted || res.Grade != "INCOMPLETE" {
+		t.Errorf("errors %v grade %s: want the audience probe's mint error and INCOMPLETE", res.Errors, res.Grade)
+	}
+}

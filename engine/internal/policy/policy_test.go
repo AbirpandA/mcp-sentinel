@@ -212,3 +212,14 @@ func TestParityRuleMustBeMCP(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestOAuthToolParses(t *testing.T) {
+	body := strings.Replace(identityPolicy, "    client_role: user_b\n", "    client_role: user_b\n    tool: whoami\n", 1)
+	p, err := loadString(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Target.OAuth.Tool != "whoami" {
+		t.Errorf("oauth.tool = %q", p.Target.OAuth.Tool)
+	}
+}

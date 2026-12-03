@@ -153,6 +153,9 @@ func Run(ctx context.Context, st *store.Store, o Options) (*model.ScanResult, er
 		}
 		probeResults = append(probeResults, probes.SessionBinding(ctx, httpClient, &cfg, pol.Roles, o.Timeout))
 	}
+	if oa := pol.Target.OAuth; oa != nil && mcpURL != "" {
+		probeResults = append(probeResults, probes.Audience(ctx, httpClient, mcpURL, oa, pol.Roles, o.Timeout))
+	}
 	for _, pr := range probeResults {
 		for i := range pr.Cells {
 			emit(model.Event{Type: "cell", ScanID: res.ID, Cell: &pr.Cells[i]})

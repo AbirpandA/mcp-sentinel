@@ -55,6 +55,9 @@ type OAuthTarget struct {
 	Resource        string `yaml:"resource"`
 	ForeignResource string `yaml:"foreign_resource"`
 	ClientRole      string `yaml:"client_role"`
+	// Tool to call with each token. Needed when the server leaves discovery
+	// (tools/list) open and enforces auth per tool; empty means tools/list.
+	Tool string `yaml:"tool"`
 }
 
 type Target struct {

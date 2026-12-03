@@ -178,3 +178,12 @@ func TestSessionBindingSnippet(t *testing.T) {
 		}
 	}
 }
+
+func TestAudienceSnippets(t *testing.T) {
+	if got := TokenAudience("http://x/mcp"); !strings.Contains(got, `audience: "http://x/mcp"`) || !strings.Contains(got, "CVE-2026-111771") {
+		t.Errorf("TokenAudience:\n%s", got)
+	}
+	if got := ProtectedResourceMetadata("http://x/mcp"); !strings.Contains(got, `resource: "http://x/mcp"`) || !strings.Contains(got, "authorization_servers") {
+		t.Errorf("ProtectedResourceMetadata:\n%s", got)
+	}
+}

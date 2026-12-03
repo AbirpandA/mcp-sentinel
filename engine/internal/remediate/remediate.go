@@ -154,6 +154,29 @@ if (!session || !caller || caller.sub !== session.ownerSub) {
 }`
 }
 
+// TokenAudience fixes a server that accepts tokens minted for other resources.
+func TokenAudience(resource string) string {
+	return fmt.Sprintf(`// Validate the audience of every access token (MCP authorization spec,
+// RFC 8707). A token minted for another API must not work here.
+const claims = await jwtVerify(token, jwks, {
+  issuer: AUTHORIZATION_SERVER,
+  audience: %q,          // this MCP server's resource identifier
+});
+// Official TypeScript SDK users: upgrade past CVE-2026-111771 and pass the
+// expected audience to the bearer-auth middleware.`, resource)
+}
+
+// ProtectedResourceMetadata fixes missing or wrong RFC 9728 metadata.
+func ProtectedResourceMetadata(resource string) string {
+	return fmt.Sprintf(`// Serve RFC 9728 metadata so clients know which authorization server
+// issues tokens for this resource (MCP authorization spec):
+app.get("/.well-known/oauth-protected-resource", (_req, res) => res.json({
+  resource: %q,
+  authorization_servers: ["https://auth.example.com"],
+  bearer_methods_supported: ["header"],
+}));`, resource)
+}
+
 // LeakAllowed fixes sensitive fields returned to a role that may call the resource.
 func LeakAllowed(rule policy.Rule, fields []string) string {
 	return hint(rule) + fmt.Sprintf(`// Return an explicit allow-list projection instead of the raw record
