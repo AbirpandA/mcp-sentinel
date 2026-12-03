@@ -207,6 +207,7 @@ paths:
                 rugPull: { type: boolean }
                 confusedDeputy: { type: boolean }
                 crossTenantSearch: { type: boolean }
+                sessionUnbound: { type: boolean }
               additionalProperties: false
       responses:
         "200":

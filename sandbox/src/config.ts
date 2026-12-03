@@ -9,7 +9,7 @@
  * "Toggle Fix & Re-Scan" without restarting the process.
  */
 
-export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy" | "crossTenantSearch";
+export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy" | "crossTenantSearch" | "sessionUnbound";
 
 export interface Toggles {
   /** MCP tool `export_payroll` runs without checking identity or role. OWASP MCP07. */
@@ -31,6 +31,11 @@ export interface Toggles {
    * a normal 200. Invisible to status-code checks. OWASP MCP10 (over-sharing).
    */
   crossTenantSearch: boolean;
+  /**
+   * /mcp/stateful serves a session to any valid token, not just the user who
+   * created it. OWASP MCP07 (CVE-2026-52869 class).
+   */
+  sessionUnbound: boolean;
 }
 
 export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string; summary: string }> = {
@@ -64,6 +69,11 @@ export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string
     owasp_mcp_id: "MCP10",
     summary: "GET /api/invoices/search and MCP search_invoices return other tenants' invoices (200 for everyone)",
   },
+  sessionUnbound: {
+    env: "VULN_SESSION_UNBOUND",
+    owasp_mcp_id: "MCP07",
+    summary: "Stateful MCP sessions at /mcp/stateful accept any valid token, not just their creator (session hijack)",
+  },
 };
 
 export type Mode = "vulnerable" | "patched";
@@ -76,7 +86,7 @@ function parseBool(raw: string | undefined): boolean | undefined {
 /** Defaults for a mode. The rug pull starts OFF in both modes: it is triggered live via POST /debug/rug-pull. */
 export function togglesForMode(mode: Mode): Toggles {
   const vuln = mode === "vulnerable";
-  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln, crossTenantSearch: vuln };
+  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln, crossTenantSearch: vuln, sessionUnbound: vuln };
 }
 
 function initialToggles(): Toggles {

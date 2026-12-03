@@ -5,6 +5,7 @@ import { HOST, PORT, TOGGLE_META, toggles, type ToggleName } from "./config.js";
 import { debugRouter } from "./debug.js";
 import { buildMcpServer } from "./mcp.js";
 import { restRouter } from "./rest.js";
+import { statefulMcpRouter } from "./sessions.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -60,6 +61,7 @@ const methodNotAllowed = (_req: Request, res: Response) => {
     id: null,
   });
 };
+app.use("/mcp/stateful", statefulMcpRouter);
 app.get("/mcp", methodNotAllowed);
 app.delete("/mcp", methodNotAllowed);
 
@@ -69,7 +71,7 @@ app.use((_req, res) => {
 
 app.listen(PORT, HOST, () => {
   console.log(`MCP Sentinel sandbox listening on http://${HOST}:${PORT}`);
-  console.log(`  REST: http://${HOST}:${PORT}/api   MCP: http://${HOST}:${PORT}/mcp`);
+  console.log(`  REST: http://${HOST}:${PORT}/api   MCP: http://${HOST}:${PORT}/mcp   MCP (stateful): http://${HOST}:${PORT}/mcp/stateful`);
   for (const name of Object.keys(TOGGLE_META) as ToggleName[]) {
     console.log(`  [${toggles[name] ? "VULNERABLE" : "patched   "}] ${name} (${TOGGLE_META[name].owasp_mcp_id}) ${TOGGLE_META[name].summary}`);
   }

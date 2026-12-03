@@ -45,6 +45,35 @@ const tenantsOf = (items) => [...new Set((items ?? []).map((i) => i.tenant_id))]
 const toolStatus = async (role, name, args = {}) => (await callTool(role, name, args)).status;
 const getInvoiceTool = async () => (await mcp("admin", "tools/list", {})).tools.find((t) => t.name === "get_invoice");
 
+// Stateful MCP (/mcp/stateful): open a session as `role`, return its id.
+async function openSession(role) {
+  const res = await fetch(`${BASE}/mcp/stateful`, {
+    method: "POST",
+    headers: headers(role),
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: ++rpcId, method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } },
+    }),
+  });
+  const sid = res.headers.get("mcp-session-id");
+  await fetch(`${BASE}/mcp/stateful`, {
+    method: "POST",
+    headers: { ...headers(role), "mcp-session-id": sid },
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  });
+  return { status: res.status, sid };
+}
+// Call a tool inside a session, authenticating as `role` (which may differ from the session's creator).
+async function sessionCall(sid, role, name, args = {}) {
+  const res = await fetch(`${BASE}/mcp/stateful`, {
+    method: "POST",
+    headers: { ...headers(role), "mcp-session-id": sid },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  return { http: res.status, result: body?.result?.structuredContent };
+}
+
 async function waitForServer() {
   for (let i = 0; i < 50; i++) {
     try {
@@ -92,6 +121,16 @@ try {
   check("#6 cross-tenant search: bob's REST results span tenants", tenantsOf(leak.body.items), "acme,globex");
   check("#6 cross-tenant search: bob's MCP results span tenants", tenantsOf((await callTool("user_b", "search_invoices", { q: "" })).body?.items), "acme,globex");
   check("#6 search requires auth", (await rest("GET", "/api/invoices/search?q=", "unauthenticated")).status, 401);
+  const alice = await openSession("user_a");
+  check("#7 stateful session opens with a session id", alice.status === 200 && !!alice.sid, true);
+  check("#7 owner uses own session", (await sessionCall(alice.sid, "user_a", "whoami")).result?.body?.id, "u-alice");
+  const hijack = await sessionCall(alice.sid, "user_b", "whoami");
+  check("#7 unbound session: bob's token + alice's session id is accepted", hijack.http, 200);
+  check("#7 unbound session: bob is treated as alice", hijack.result?.body?.id, "u-alice");
+  check("#7 unbound session: bob reads alice's invoice through her session", (await sessionCall(alice.sid, "user_b", "get_invoice", { invoice_id: "inv-1002" })).result?.status, 200);
+  check("#7 session still requires a valid token", (await sessionCall(alice.sid, "unauthenticated", "whoami")).http, 401);
+  check("#7 opening a session requires a valid token", (await openSession("unauthenticated")).status, 401);
+  check("#7 unknown session id is 404", (await sessionCall("no-such-session", "user_a", "whoami")).http, 404);
   check("#5 toggle listed in /debug/state", (await rest("GET", "/debug/state")).body.toggles.some((t) => t.name === "confusedDeputy" && t.vulnerable), true);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
@@ -124,6 +163,11 @@ try {
   check("#6 patched: bob's MCP search stays in globex", tenantsOf(mcpScoped.body?.items), "globex");
   check("#6 patched: MCP search backend saw bob", mcpScoped.effective_principal, "u-bob");
   check("#6 search filters by text", (await rest("GET", "/api/invoices/search?q=glob", "user_a")).body.items.map((i) => i.id).join(","), "inv-1001");
+  const alice2 = await openSession("user_a");
+  check("#7 patched: owner uses own session", (await sessionCall(alice2.sid, "user_a", "whoami")).result?.body?.id, "u-alice");
+  check("#7 patched: bob replaying alice's session id gets 404", (await sessionCall(alice2.sid, "user_b", "whoami")).http, 404);
+  const bob = await openSession("user_b");
+  check("#7 patched: bob's own session works", (await sessionCall(bob.sid, "user_b", "whoami")).result?.body?.id, "u-bob");
   check("#6 admin search spans tenants", tenantsOf((await rest("GET", "/api/invoices/search?q=", "admin")).body.items), "acme,globex");
   check("#5 patched: bob gets only his invoices via MCP", forwarded.body?.items?.map((i) => i.id).join(","), "inv-2001");
   check("MCP delete_employee user_a", await toolStatus("user_a", "delete_employee", { employee_id: "emp-02" }), 403);
