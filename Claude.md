@@ -11,7 +11,7 @@
 
 ## Commands (Run before marking any task done)
 - Go engine: `cd engine && go test -count=1 -race ./... && go build ./...` (`-count=1` matters: some tests read `../sandbox/*` files, and Go's test cache doesn't notice when those change)
-- Dashboard: `cd dashboard && npm run typecheck && npm run build`
+- Dashboard: `cd dashboard && npm test && npm run typecheck && npm run build`
 - Sandbox: `cd sandbox && npm run build && npm run smoke`
 
 ## Non-Negotiables

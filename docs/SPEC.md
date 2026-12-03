@@ -302,19 +302,23 @@ Express on `127.0.0.1:4000`, REST under `/api`, MCP (stateless Streamable HTTP, 
 
 ---
 
-## 9. Dashboard ("Control Room", Phase 6)
+## 9. Dashboard ("Control Room", implemented in Phase 6)
 
-Dark Next.js App Router + Tailwind app; talks only to `:8080`.
+Dark Next.js 16.5 App Router + Tailwind 4 app; talks only to `:8080` (override with `NEXT_PUBLIC_API_URL`). Fonts are bundled from npm so it works offline. Code map and run instructions: [dashboard/README.md](../dashboard/README.md).
 
 | Screen | Content |
 |---|---|
-| Scan (home) | Scan button · score + grade · OWASP chips · live matrix (rules × roles, red/green/amber) from SSE · demo controls |
-| Finding drawer | Expected vs observed · copy-fix button · drift diff · **Identity Hop view** |
-| History | Past scans, score trend line, click to reopen |
-| Report | Print-friendly view (PDF via browser) + Markdown download |
-| (optional) Manifest | Tool hashes, statuses, re-pin |
+| Control room (`/`) | Top bar (target, status, Run scan, Trigger rug pull, Apply fix and re-scan, Reset to vulnerable, report, print, history) · score + grade, checks, failures, OWASP counts (live while scanning, saved score after) · live matrix grouped into REST endpoints, MCP tools and identity probes |
+| Finding panel | Findings worst first · detail with **Identity Hop view**, expected vs observed, drift diff, copyable fix. Clicking a red cell opens its finding (identity explanations first); a finished scan opens on the strongest identity finding |
+| Saved scan (`/?scan=<id>`) | Same view, loaded from `GET /api/scans/{id}` |
+| History (`/history`) | Score trend per scan (hover and keyboard tooltips, A-grade line) and a table of past scans with counts per severity |
+| Report | Markdown download from the engine; PDF via the browser's print with print CSS |
 
-**Identity Hop view:** three nodes `Bob's agent → MCP server → Backend`, each labelled with the identity seen (`u-bob` → `svc-mcp`), and the returned rows as chips coloured by tenant (Globex blue, Acme orange). Built from `finding.evidence`.
+**Identity Hop view:** the hop chain from `finding.evidence.hop`, for example `agent → mcp: user_a` → `backend authorized as: svc-mcp`, or for a session hijack `session created by: user_a` → `request authenticated as: user_b` → `served as: u-alice`. The last identity (the one the system actually acted as) is drawn in the failure colour. Rows from `evidence.rows_foreign` are listed as rows the caller received that belong to someone else. It's display evidence only: no verdict depends on it.
+
+**Live data flow:** `EventSource` on `/api/scans/{id}/stream` → pure reducer (`lib/scan-state.ts`). The stream is closed on `scan_finished` / `scan_failed` (then the saved result is loaded) and reopened on `stream_lagged`.
+
+**Not built (optional):** MCP manifest page with re-pin, read-only policy viewer.
 
 ---
 

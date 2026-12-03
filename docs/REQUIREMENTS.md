@@ -102,7 +102,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-RPT-5 | Exit codes: `0` clean, `1` findings ≥ `--fail-on`, `2` incomplete | Verified by running against vulnerable, patched and stopped sandbox | ✅ |
 | FR-RPT-6 | Output formats: terminal tables, `--details`, `--json` | Each prints correctly | ✅ |
 | FR-RPT-7 | Markdown report | Golden-file test; includes score, matrix, findings with evidence and fixes; HTML-escaped so poisoning payloads stay visible on GitHub | ✅ |
-| FR-RPT-8 | PDF report | Browser print of the dashboard report view with print CSS | 🗓 P6 |
+| FR-RPT-8 | PDF report | Browser print of the dashboard with print CSS (light, no controls) | ✅ |
 | FR-RPT-9 | Remediation snippet for each category | Copyable code or config; identity categories included | ✅ |
 | FR-RPT-10 | Persist scans, findings, cells and baselines in SQLite | Scan history queryable after restart | ✅ |
 
@@ -123,13 +123,13 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| FR-UI-1 | Scan page: Scan button, live permission matrix (red/green) via `EventSource`, score header with OWASP chips | Cells appear as SSE events arrive | 🗓 P6 |
-| FR-UI-2 | Finding detail: expected vs observed side by side, copyable fix, drift diff viewer | Copy button copies exact snippet | 🗓 P6 |
-| FR-UI-3 | Identity Hop view: `agent → MCP server → backend`, identity seen at each hop, returned rows coloured by tenant | Built from finding evidence + sandbox trace | 🗓 P6 |
-| FR-UI-4 | Demo controls: Trigger rug pull, Apply fix & re-scan | Calls FR-API-7 then starts a scan | 🗓 P6 |
-| FR-UI-5 | Scan history with score trend; click to reopen a scan | Uses FR-API-2/3 | 🗓 P6 |
-| FR-UI-6 | Report export (Markdown download, PDF via print) | Files open correctly | 🗓 P6 |
-| FR-UI-7 | *(Nice to have)* MCP manifest page and read-only policy viewer | — | 🗓 P6 optional |
+| FR-UI-1 | Scan page: Scan button, live permission matrix (red/green/amber) via `EventSource`, score header with OWASP chips | Cells appear as SSE events arrive (first cell ~150 ms after Run scan in the browser test) | ✅ |
+| FR-UI-2 | Finding detail: expected vs observed side by side, copyable fix, drift diff viewer | Copy button copies the exact snippet | ✅ |
+| FR-UI-3 | Identity Hop view: identity at each hop (caller → identity the backend acted as), rows that belong to someone else | Built from `finding.evidence` only (display, never a verdict); opens by default on the strongest identity finding | ✅ |
+| FR-UI-4 | Demo controls: Run scan, Trigger rug pull, Apply fix and re-scan, Reset to vulnerable | Calls FR-API-7 then starts a scan; clear message when demo controls are off | ✅ |
+| FR-UI-5 | Scan history with score trend; click to reopen a scan | Uses FR-API-2/3; `/?scan=<id>` opens a saved scan | ✅ |
+| FR-UI-6 | Report export (Markdown download, PDF via print) | Files open correctly | ✅ |
+| FR-UI-7 | *(Nice to have)* MCP manifest page and read-only policy viewer | — | 🗓 optional (not built) |
 
 ### 2.8 FR-SBX — Demo sandbox (port 4000)
 
@@ -180,8 +180,8 @@ Common sandbox requirements:
 | Config parsing | `gopkg.in/yaml.v3` | Policy and OpenAPI YAML |
 | Concurrency | Bounded worker pool + token-bucket rate limiter, `context` timeouts | Safe, predictable load on targets |
 | Sandbox | **Node.js 20+, TypeScript, Express**, `@modelcontextprotocol/sdk`, `zod` | Uses the official MCP SDK, like real MCP servers do |
-| Dashboard | **Next.js (App Router), TypeScript, Tailwind CSS**, native `EventSource` | Fast to build, good demo visuals, live updates over SSE |
-| Dashboard tests | **Vitest + Testing Library** | Fast unit tests for UI logic |
+| Dashboard | **Next.js 16.5 (App Router), TypeScript, Tailwind CSS 4**, native `EventSource`, IBM Plex bundled via `@fontsource` | Fast to build, good demo visuals, live updates over SSE, fonts work offline |
+| Dashboard tests | **Vitest** (Node environment) | Fast unit tests for the pure logic in `lib/` |
 | CVE fixture | **Python + official `mcp` SDK** (1.27.1 and 1.27.2, vendored wheels) | Proves results on unmodified real code |
 | Engine tests | Go `testing` + `net/http/httptest` fakes, golden files | No live dependencies in unit tests |
 
@@ -289,20 +289,25 @@ mcp-sentinel/
 | `roles.yaml` | Demo test policy (roles with attrs, rules incl. row_owner/parity_with, oauth and session probes, MCP pinning/hygiene) | ✅ |
 | `scripts/smoke.mjs` | Boots on :4999, asserts all 8 toggles in vulnerable and patched modes (78 checks) | ✅ |
 
-### 6.3 Dashboard (`dashboard/`, P6)
+### 6.3 Dashboard (`dashboard/`)
 
-| Path | Logic it holds |
-|---|---|
-| `app/page.tsx` | Scan page: Scan button, score header, live matrix |
-| `app/scans/[id]/page.tsx` | Saved scan results |
-| `app/findings/[id]/...` or drawer component | Finding detail, evidence split, copy fix, drift diff |
-| `app/history/page.tsx` | Scan history and score trend |
-| `components/HopView.tsx` | Identity Hop diagram |
-| `components/Matrix.tsx`, `ScoreHeader.tsx`, `DiffViewer.tsx`, `DemoControls.tsx` | Reusable UI pieces |
-| `lib/api.ts` | Typed client for the `:8080` API |
-| `lib/stream.ts` | `EventSource` wrapper + pure event reducer (unit tested) |
-| `lib/hop.ts` | Builds the hop model from findings and trace (unit tested) |
-| `lib/types.ts` | TypeScript mirror of `internal/model` JSON |
+| Path | Logic it holds | Status |
+|---|---|---|
+| `app/page.tsx` | Control room page (`?scan=<id>` opens a saved scan) | ✅ |
+| `app/history/page.tsx` | Scan history table and score trend | ✅ |
+| `app/layout.tsx`, `app/globals.css` | Bundled IBM Plex fonts, colour/type tokens, print styles | ✅ |
+| `components/ControlRoom.tsx` | Page composition, demo actions, finding selection | ✅ |
+| `components/Matrix.tsx` | Grouped rules × roles matrix, cell buttons | ✅ |
+| `components/HopView.tsx` | Identity Hop view | ✅ |
+| `components/FindingDetail.tsx`, `FindingsList.tsx`, `CopyButton.tsx` | Finding list and detail: expected/observed, drift diff, fix | ✅ |
+| `components/TopBar.tsx`, `ScoreSummary.tsx`, `ScoreTrend.tsx` | Controls and status, score, history chart | ✅ |
+| `lib/types.ts` | TypeScript mirror of `internal/model` JSON | ✅ |
+| `lib/api.ts` | Typed client for the `:8080` API (409 attaches to the running scan) | ✅ |
+| `lib/scan-state.ts` | Pure reducer: SSE events → matrix state; row grouping | ✅ |
+| `lib/use-scan.ts` | `EventSource` wiring (close on end, reconnect on lag) | ✅ |
+| `lib/score.ts` | Port of the engine's score/grade | ✅ |
+| `lib/hop.ts`, `lib/select.ts`, `lib/trend.ts`, `lib/format.ts` | Hop model, cell → finding and default selection, trend points, sorting/labels | ✅ |
+| `lib/*.test.ts` | Vitest unit tests (38) | ✅ |
 
 ### 6.4 CVE fixture (`fixtures/py-sdk-session/`, P5)
 

@@ -14,7 +14,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | ✅ Done |
 | 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | ✅ Done |
 | 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🚧 Next |
-| 6. Dashboard | Control Room with live matrix and Identity Hop view | 🗓 |
+| 6. Dashboard | Control Room with live matrix and Identity Hop view | ✅ Done |
 | 7. Demo and submission | Script, slides, dry runs, video | 🗓 |
 
 **Dependencies:** 1 → (2 ∥ 3) → 4 → 6 → 7. Phase 5 can start any time after Phase 4's session probe.
@@ -33,7 +33,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 |---|---|---|
 | Engine | Go table tests with `httptest` fakes (pattern: `engine/internal/matrix/runner_test.go`), golden files, temp SQLite | `cd engine && go test -count=1 -race ./... && go build ./...` |
 | Sandbox | Vulnerable-vs-patched assertions in `scripts/smoke.mjs` | `cd sandbox && npm run build && npm run smoke` |
-| Dashboard | Vitest + Testing Library for logic (SSE reducer, score helpers, hop model) | `cd dashboard && npm run typecheck && npm run build` |
+| Dashboard | Vitest for the pure logic in `lib/` (reducer, score, hop model, API client, selection) | `cd dashboard && npm test && npm run typecheck && npm run build` |
 
 **Characterize before changing:** untested packages get tests that pin their current behaviour before they're edited.
 
@@ -108,20 +108,20 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [ ] `fixtures/py-sdk-session/`: ~40-line FastMCP server, bearer auth, stateful Streamable HTTP; venvs for `mcp==1.27.1` and `mcp==1.27.2`; vendored wheels; `run.sh`; `policy.yaml`.
 - **Exit:** session probe red on 1.27.1, green on 1.27.2, with Wi-Fi off. If the spike fails: drop it, cite the CVE, keep the sandbox reproduction.
 
-## Phase 6 — Control Room dashboard
+## Phase 6 — Control Room dashboard ✅
 
-**Goal:** the demo surface for running, watching, explaining and managing audits. Needs Phase 2 (and Phase 4 for the hop view). Design: [SPEC §9](SPEC.md#9-dashboard-control-room-phase-6).
+**Goal:** the demo surface for running, watching, explaining and managing audits. Needs Phase 2 (and Phase 4 for the hop view). Design: [SPEC §9](SPEC.md#9-dashboard-control-room-implemented-in-phase-6).
 
-- [ ] Scaffold Next.js App Router + TypeScript + Tailwind (dark), Vitest; `lib/types.ts` mirrors `internal/model`.
-- [ ] `lib/stream.ts` pure SSE event reducer (tests first) → live matrix + score header + OWASP chips.
-- [ ] Finding drawer: expected vs observed, copy fix, drift diff viewer.
-- [ ] `lib/hop.ts` (tests first) → Identity Hop view.
-- [ ] Demo controls: Trigger rug pull, Apply fix & re-scan.
-- [ ] History page with score trend.
-- [ ] Report export: Markdown download, PDF via print CSS.
-- [ ] *(Optional)* Manifest page with re-pin; read-only policy viewer.
+- [x] Scaffold Next.js 16.5 App Router + TypeScript + Tailwind 4 (dark), Vitest; `lib/types.ts` mirrors `internal/model`. Fonts bundled from npm (no Google Fonts) to stay offline.
+- [x] `lib/scan-state.ts` pure SSE event reducer (tests first) → live matrix + score header + OWASP chips.
+- [x] Finding detail: expected vs observed, copy fix, drift diff viewer.
+- [x] `lib/hop.ts` (tests first) → Identity Hop view, opened by default on the strongest identity finding.
+- [x] Demo controls: Run scan, Trigger rug pull, Apply fix and re-scan, Reset to vulnerable.
+- [x] History page with score trend.
+- [x] Report export: Markdown download, PDF via print CSS.
+- [ ] *(Optional)* Manifest page with re-pin; read-only policy viewer. Not built.
 - **Out of scope:** in-UI policy editing, dashboard login, task tracking.
-- **Exit:** scan → rug pull → fix → re-scan works in the browser offline; typecheck and build green.
+- **Exit met:** driven in a real browser against the sandbox and engine: first matrix cell ~150 ms after Run scan, 60 cells, 0/100 F with the Identity Hop view, clicking red cells opens the matching findings, Apply fix and re-scan → 100/100 with no red cells, no console errors; no horizontal scroll at 390 px; 38 Vitest tests, typecheck, build and `npm audit` clean (Next 16.5.0; 16.4.0 had critical advisories).
 
 ## Phase 7 — Demo and submission
 

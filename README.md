@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the CLI engine with all identity-hop checks, the local API with live streaming, and the demo sandbox work today. The real-SDK CVE proof and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** the engine with all identity-hop checks, the local API with live streaming, the demo sandbox and the Control Room dashboard work today. Next: the real-SDK CVE proof and the demo.
 
 ---
 
@@ -107,7 +107,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 ┌──────────────────────┐      JSON REST + SSE      ┌──────────────────────────────┐
 │  Dashboard  :3000    │ ◀───────────────────────▶ │  Engine  :8080               │
 │  Next.js + Tailwind  │   /api/scans, /stream     │  Go CLI  +  local API        │
-│  (Phase 6)           │                           │  SQLite: scans, findings,    │
+│                      │                           │  SQLite: scans, findings,    │
 └──────────────────────┘                           │  matrix cells, tool hashes   │
                                                    └──────────────┬───────────────┘
                                                                   │ acts as each role
@@ -121,7 +121,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 
 - **Engine** (`engine/`): Go. Runs scans, decides verdicts, stores results in SQLite. Works as a CLI (`audit run`) and as a local API with live streaming (`audit serve`).
 - **Sandbox** (`sandbox/`): a deliberately vulnerable "Acme Billing" REST API plus MCP server with switchable misconfigurations, so you can see red, then green.
-- **Dashboard** (`dashboard/`): the "Control Room" for running scans, watching the matrix fill live, and explaining findings. Coming in Phase 6.
+- **Dashboard** (`dashboard/`): the "Control Room" for running scans, watching the matrix fill live, and explaining findings (Next.js, talks only to the engine API).
 
 ### What happens during a scan
 
@@ -223,15 +223,21 @@ Full finding set: `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJ
 - **Vulnerable sandbox** produces `DELEGATION_BYPASS` (MCP tool leaks what REST blocks), `CROSS_TENANT_LEAK` (Globex rows in Bob's results), session-hijack and wrong-audience findings, on top of BOLA, BFLA, missing auth and drift.
 - **Patched sandbox** gives **100/100**, exit `0`.
 - **The real official Python SDK:** the session probe fails on `mcp==1.27.1` and passes on `mcp==1.27.2`, which shows it works on real code, not only our own sandbox.
-- **The dashboard** shows:
-  - the matrix filling in live;
-  - the **Identity Hop view** (`Bob's agent → MCP server → Backend`, with the identity each hop saw, e.g. `u-bob` → `svc-mcp`);
-  - side-by-side evidence for each finding;
-  - one-click "Trigger rug pull" and "Apply fix & re-scan";
-  - scan history with a score trend;
-  - Markdown/PDF report export.
+### The dashboard
 
-*Dashboard screenshots: placeholder until Phase 6.*
+Real screenshots from the Control Room against the sandbox.
+
+**Vulnerable:** the matrix fills in live as each rule finishes; the REST invoice list is green while its MCP twin is red. The open finding's **Identity Hop view** shows Alice's agent call reaching the backend as the `svc-mcp` service account, with the two Globex invoices she received.
+
+![Control Room, vulnerable scan](docs/images/control-room-vulnerable.png)
+
+**After "Apply fix and re-scan":** every check passes, 100/100.
+
+![Control Room, patched scan](docs/images/control-room-patched.png)
+
+**History:** score per scan and past scans; any scan can be reopened.
+
+![Scan history](docs/images/history.png)
 
 ---
 
@@ -240,7 +246,7 @@ Full finding set: `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJ
 ### Prerequisites
 
 - **Go 1.26+** (engine)
-- **Node.js 20+** and npm (sandbox; dashboard later)
+- **Node.js 20+** and npm (sandbox and dashboard)
 - macOS or Linux. No internet needed after installing dependencies.
 
 ### 1. Start the vulnerable sandbox
@@ -289,11 +295,13 @@ curl -s -XPOST localhost:8080/api/demo/patch
 
 The API binds to loopback only and rejects state-changing requests from other web origins. Full contract: [docs/SPEC.md §5](docs/SPEC.md#5-engine-api-contract-audit-serve-implemented-in-phase-2).
 
-### 5. Dashboard (Phase 6, planned)
+### 5. Dashboard
 
 ```bash
 cd dashboard && npm install && npm run dev   # http://localhost:3000, talks to the API above
 ```
+
+Press **Run scan**, then try **Trigger rug pull** and **Apply fix and re-scan**. Click any red cell to see why it failed and how to fix it. Details: [dashboard/README.md](dashboard/README.md).
 
 ### Useful flags
 
@@ -401,7 +409,7 @@ probes:
 | Sandbox | Tenants, MCP tools that call the REST API, 8 misconfigurations (4 identity-hop), hop trace, local OAuth, stateful MCP | ✅ Done |
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes, evidence in reports | ✅ Done |
 | Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
-| Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | 🗓 Phase 6 |
+| Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | ✅ Done |
 | Demo | Script, slides, video | 🗓 Phase 7 |
 
 ---
@@ -424,7 +432,7 @@ mcp-sentinel/
 │   ├── src/               Express REST API, MCP server, toggles, /debug
 │   ├── openapi.yaml       REST surface description
 │   └── roles.yaml         the test policy used in the demo
-└── dashboard/             Next.js Control Room (Phase 6)
+└── dashboard/             Next.js Control Room                     → dashboard/README.md
 ```
 
 Every file and the logic it holds is listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#repository-structure-and-file--logic-map).
@@ -469,7 +477,7 @@ We'd rather be honest than oversell:
 | 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | ✅ |
 | 4. Identity checks | Row ownership, parity, session and audience probes | ✅ |
 | 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🚧 Next |
-| 6. Dashboard | Control Room with Identity Hop view | 🗓 |
+| 6. Dashboard | Control Room with Identity Hop view | ✅ |
 | 7. Demo and submission | Script, slides, video | 🗓 |
 
 After the hackathon: stdio transport, policy generation from OpenAPI, a GitHub Action, and in-dashboard policy editing. Details are in [docs/PLAN.md](docs/PLAN.md).
