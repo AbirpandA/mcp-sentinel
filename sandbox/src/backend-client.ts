@@ -2,8 +2,12 @@
  * How the MCP layer talks to the REST backend: over HTTP, like a real MCP
  * wrapper in front of an existing API. This is the "hop" MCP Sentinel audits.
  *
- * Correct behaviour: forward the caller's own credentials, so the backend's
- * authorization decides what the caller may see.
+ * Correct behaviour: the backend must authorize the *caller*, not the MCP
+ * server. The sandbox forwards the caller's static demo token, which both
+ * layers accept, to keep the demo small. A real deployment must not pass its
+ * inbound token through (the MCP spec forbids it); it should exchange it
+ * (RFC 8693) for a token whose audience is the backend. JWTs minted for the
+ * MCP resource are therefore not accepted by the REST backend here.
  *
  * MISCONFIG #5 — confused deputy (toggle: confusedDeputy).
  * Vulnerable: the wrapper authenticates the caller, then calls the backend

@@ -9,7 +9,7 @@
  * "Toggle Fix & Re-Scan" without restarting the process.
  */
 
-export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy" | "crossTenantSearch" | "sessionUnbound";
+export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy" | "crossTenantSearch" | "sessionUnbound" | "audienceUnchecked";
 
 export interface Toggles {
   /** MCP tool `export_payroll` runs without checking identity or role. OWASP MCP07. */
@@ -36,6 +36,11 @@ export interface Toggles {
    * created it. OWASP MCP07 (CVE-2026-52869 class).
    */
   sessionUnbound: boolean;
+  /**
+   * MCP accepts JWTs minted for a different resource (no audience check).
+   * OWASP MCP01 (CVE-2026-111771 shape).
+   */
+  audienceUnchecked: boolean;
 }
 
 export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string; summary: string }> = {
@@ -74,6 +79,11 @@ export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string
     owasp_mcp_id: "MCP07",
     summary: "Stateful MCP sessions at /mcp/stateful accept any valid token, not just their creator (session hijack)",
   },
+  audienceUnchecked: {
+    env: "VULN_AUDIENCE_UNCHECKED",
+    owasp_mcp_id: "MCP01",
+    summary: "MCP accepts OAuth access tokens minted for a different resource (no audience validation)",
+  },
 };
 
 export type Mode = "vulnerable" | "patched";
@@ -86,7 +96,7 @@ function parseBool(raw: string | undefined): boolean | undefined {
 /** Defaults for a mode. The rug pull starts OFF in both modes: it is triggered live via POST /debug/rug-pull. */
 export function togglesForMode(mode: Mode): Toggles {
   const vuln = mode === "vulnerable";
-  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln, crossTenantSearch: vuln, sessionUnbound: vuln };
+  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln, crossTenantSearch: vuln, sessionUnbound: vuln, audienceUnchecked: vuln };
 }
 
 function initialToggles(): Toggles {

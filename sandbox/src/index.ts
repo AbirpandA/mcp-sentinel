@@ -4,6 +4,7 @@ import { attachUser, identify } from "./auth.js";
 import { HOST, PORT, TOGGLE_META, toggles, type ToggleName } from "./config.js";
 import { debugRouter } from "./debug.js";
 import { buildMcpServer } from "./mcp.js";
+import { identifyMcp, oauthRouter } from "./oauth.js";
 import { restRouter } from "./rest.js";
 import { statefulMcpRouter } from "./sessions.js";
 
@@ -30,6 +31,7 @@ app.use("/api", attachUser, (req, res, next) => {
   next();
 }, restRouter);
 app.use("/debug", debugRouter);
+app.use(oauthRouter);
 
 /**
  * MCP over Streamable HTTP, stateless: one server + transport per request.
@@ -37,7 +39,7 @@ app.use("/debug", debugRouter);
  */
 app.post("/mcp", async (req: Request, res: Response) => {
   const authorization = req.header("authorization");
-  const server = buildMcpServer(identify(authorization), authorization);
+  const server = buildMcpServer(identifyMcp(req), authorization);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

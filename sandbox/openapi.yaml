@@ -174,6 +174,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /oauth/token:
+    post:
+      operationId: mintToken
+      tags: [oauth]
+      x-sentinel-skip: true
+      description: >-
+        Local, offline token endpoint. Authenticate with a demo bearer token and
+        pass the target resource (RFC 8707); returns an HS256 JWT with aud = resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource]
+              properties:
+                resource: { type: string, example: "http://localhost:4000/mcp" }
+      responses:
+        "200":
+          description: Access token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, enum: [Bearer] }
+                  expires_in: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /.well-known/oauth-protected-resource:
+    get:
+      operationId: protectedResourceMetadata
+      tags: [oauth]
+      x-sentinel-skip: true
+      description: RFC 9728 protected-resource metadata for the MCP server (also served at /.well-known/oauth-protected-resource/mcp).
+      responses:
+        "200":
+          description: Metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource: { type: string }
+                  authorization_servers: { type: array, items: { type: string } }
+                  bearer_methods_supported: { type: array, items: { type: string } }
+
   /debug/state:
     get:
       operationId: debugState
@@ -208,6 +257,7 @@ paths:
                 confusedDeputy: { type: boolean }
                 crossTenantSearch: { type: boolean }
                 sessionUnbound: { type: boolean }
+                audienceUnchecked: { type: boolean }
               additionalProperties: false
       responses:
         "200":

@@ -74,6 +74,22 @@ async function sessionCall(sid, role, name, args = {}) {
   return { http: res.status, result: body?.result?.structuredContent };
 }
 
+// Local OAuth: mint a JWT for `resource` as `role`, then call MCP whoami with it.
+async function mintToken(role, resource) {
+  const res = await fetch(`${BASE}/oauth/token`, { method: "POST", headers: headers(role), body: JSON.stringify({ resource }) });
+  return { status: res.status, token: res.ok ? (await res.json()).access_token : undefined };
+}
+async function whoamiWithJwt(jwt) {
+  const res = await fetch(`${BASE}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${jwt}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name: "whoami", arguments: {} } }),
+  });
+  return (await res.json()).result.structuredContent;
+}
+const MCP_RESOURCE = `${BASE}/mcp`;
+const FOREIGN_RESOURCE = `${BASE}/other-api`;
+
 async function waitForServer() {
   for (let i = 0; i < 50; i++) {
     try {
@@ -95,6 +111,20 @@ try {
   check("inv-3001 (gina, globex) exists", (await rest("GET", "/api/invoices/inv-3001", "admin")).body.owner_id, "u-gina");
   check("admin list spans tenants", new Set((await rest("GET", "/api/invoices", "admin")).body.items.map((i) => i.tenant_id)).size, 2);
   check("bob's list is only his own", (await rest("GET", "/api/invoices", "user_b")).body.items.map((i) => i.id).join(","), "inv-2001");
+
+  console.log("\n== Local OAuth (RFC 9728 metadata, JWTs) ==");
+  const prm = (await rest("GET", "/.well-known/oauth-protected-resource")).body;
+  check("protected-resource metadata names the MCP resource", prm.resource, MCP_RESOURCE);
+  check("protected-resource metadata lists an authorization server", prm.authorization_servers?.length, 1);
+  check("path-specific metadata matches", (await rest("GET", "/.well-known/oauth-protected-resource/mcp")).body.resource, MCP_RESOURCE);
+  const own = await mintToken("user_b", MCP_RESOURCE);
+  check("token endpoint mints a token for the MCP resource", own.status, 200);
+  check("MCP accepts a token minted for it", (await whoamiWithJwt(own.token)).body?.id, "u-bob");
+  const [h, p, sig] = own.token.split(".");
+  check("tampered signature rejected", (await whoamiWithJwt(`${h}.${p}.${sig.slice(0, -2)}xx`)).status, 401);
+  check("garbage JWT rejected", (await whoamiWithJwt("a.b.c")).status, 401);
+  check("token endpoint requires a caller", (await mintToken("unauthenticated", MCP_RESOURCE)).status, 401);
+  check("token endpoint requires a resource", (await mintToken("user_b", "")).status, 400);
 
   console.log("\n== MCP wrapper calls the REST backend (correct forwarding) ==");
   await rest("POST", "/debug/toggles", undefined, { confusedDeputy: false });
@@ -131,6 +161,8 @@ try {
   check("#7 session still requires a valid token", (await sessionCall(alice.sid, "unauthenticated", "whoami")).http, 401);
   check("#7 opening a session requires a valid token", (await openSession("unauthenticated")).status, 401);
   check("#7 unknown session id is 404", (await sessionCall("no-such-session", "user_a", "whoami")).http, 404);
+  const foreign = await mintToken("user_b", FOREIGN_RESOURCE);
+  check("#8 unchecked audience: token for another API accepted by MCP", (await whoamiWithJwt(foreign.token)).body?.id, "u-bob");
   check("#5 toggle listed in /debug/state", (await rest("GET", "/debug/state")).body.toggles.some((t) => t.name === "confusedDeputy" && t.vulnerable), true);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
@@ -168,6 +200,9 @@ try {
   check("#7 patched: bob replaying alice's session id gets 404", (await sessionCall(alice2.sid, "user_b", "whoami")).http, 404);
   const bob = await openSession("user_b");
   check("#7 patched: bob's own session works", (await sessionCall(bob.sid, "user_b", "whoami")).result?.body?.id, "u-bob");
+  const foreign2 = await mintToken("user_b", FOREIGN_RESOURCE);
+  check("#8 patched: token for another API rejected", (await whoamiWithJwt(foreign2.token)).status, 401);
+  check("#8 patched: token for the MCP resource still works", (await whoamiWithJwt((await mintToken("user_b", MCP_RESOURCE)).token)).body?.id, "u-bob");
   check("#6 admin search spans tenants", tenantsOf((await rest("GET", "/api/invoices/search?q=", "admin")).body.items), "acme,globex");
   check("#5 patched: bob gets only his invoices via MCP", forwarded.body?.items?.map((i) => i.id).join(","), "inv-2001");
   check("MCP delete_employee user_a", await toolStatus("user_a", "delete_employee", { employee_id: "emp-02" }), 403);

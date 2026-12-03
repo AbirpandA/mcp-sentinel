@@ -17,7 +17,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Router, type Request, type Response } from "express";
-import { identify } from "./auth.js";
+import { identifyMcp } from "./oauth.js";
 import { toggles } from "./config.js";
 import { buildMcpServer } from "./mcp.js";
 
@@ -43,7 +43,7 @@ function lookup(req: Request, res: Response): Session | undefined {
     rpcError(res, 404, "Session not found");
     return undefined;
   }
-  const user = identify(req.header("authorization"));
+  const user = identifyMcp(req);
   if (!user) {
     rpcError(res, 401, "Missing or invalid bearer token");
     return undefined;
@@ -66,7 +66,7 @@ statefulMcpRouter.post("/", async (req: Request, res: Response) => {
     }
     if (!isInitializeRequest(req.body)) return rpcError(res, 400, "Bad request: no session id and not an initialize request");
     const authorization = req.header("authorization");
-    const user = identify(authorization);
+    const user = identifyMcp(req);
     if (!user) return rpcError(res, 401, "Missing or invalid bearer token");
 
     if (sessions.size >= MAX_SESSIONS) {
