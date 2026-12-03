@@ -234,7 +234,7 @@ See §2.6. SSE frames are `event: <type>` + `data: <Event JSON>`. Full request/r
 ```
 mcp-sentinel/
 ├── README.md                     Product overview, problem, usage, status
-├── Claude.md                     Rules for AI-assisted development (commands, invariants, commit rules)
+├── CLAUDE.md                     Rules for AI-assisted development (commands, invariants, commit rules)
 ├── .claude/rules/                Per-area coding rules (go-engine.md, nextjs-ui.md)
 ├── docs/
 │   ├── REQUIREMENTS.md           This file

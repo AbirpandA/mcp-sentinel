@@ -595,7 +595,7 @@ mcp==1.27.2   probe-session-binding  ✔ allow/200  ✔ deny /404       POSTURE 
 mcp-sentinel/
 ├── README.md                   you are here
 ├── LICENSE                     Apache-2.0
-├── Claude.md                   rules for AI-assisted development (commands, invariants, commit rules)
+├── CLAUDE.md                   rules for AI-assisted development (commands, invariants, commit rules)
 ├── docs/
 │   ├── SPEC.md                 architecture, data models, API contract, check algorithms
 │   ├── REQUIREMENTS.md         requirement IDs, acceptance criteria, tech stack, file-by-file logic map
