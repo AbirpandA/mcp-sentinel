@@ -294,6 +294,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case e, ok := <-live:
 			if !ok {
+				writeStreamEnd(w, h, live, id)
+				flusher.Flush()
 				return
 			}
 			writeEvent(w, e)
@@ -304,6 +306,16 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		}
+	}
+}
+
+// writeStreamEnd explains why a live stream is ending early. A subscriber
+// that fell too far behind is dropped (so it can't stall the scan); it gets a
+// stream_lagged event telling it to reconnect, which replays everything.
+// A normal end (scan finished or failed) writes nothing extra.
+func writeStreamEnd(w io.Writer, h *hub, ch <-chan model.Event, id string) {
+	if h.lagged(ch) {
+		writeEvent(w, model.Event{Type: "stream_lagged", ScanID: id, Message: "client fell behind; reconnect to replay the scan from the start"})
 	}
 }
 
@@ -331,13 +343,28 @@ func replay(r *model.ScanResult) []model.Event {
 // hub fans one scan's events out to any number of subscribers and keeps the
 // full history so late subscribers can catch up.
 type hub struct {
-	mu     sync.Mutex
-	events []model.Event
-	subs   map[chan model.Event]struct{}
-	closed bool
+	mu      sync.Mutex
+	events  []model.Event
+	subs    map[chan model.Event]struct{}
+	dropped map[<-chan model.Event]bool
+	buffer  int
+	closed  bool
 }
 
-func newHub() *hub { return &hub{subs: map[chan model.Event]struct{}{}} }
+const subscriberBuffer = 1024
+
+func newHub() *hub { return newHubWithBuffer(subscriberBuffer) }
+
+func newHubWithBuffer(n int) *hub {
+	return &hub{subs: map[chan model.Event]struct{}{}, dropped: map[<-chan model.Event]bool{}, buffer: n}
+}
+
+// lagged reports whether ch was closed because its reader fell behind.
+func (h *hub) lagged(ch <-chan model.Event) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.dropped[ch]
+}
 
 func (h *hub) publish(e model.Event) {
 	h.mu.Lock()
@@ -351,6 +378,7 @@ func (h *hub) publish(e model.Event) {
 		case ch <- e:
 		default: // subscriber too slow: drop it rather than stall the scan
 			delete(h.subs, ch)
+			h.dropped[ch] = true
 			close(ch)
 		}
 	}
@@ -378,7 +406,7 @@ func (h *hub) subscribe() ([]model.Event, <-chan model.Event, func()) {
 	if h.closed {
 		return backlog, nil, func() {}
 	}
-	ch := make(chan model.Event, 1024)
+	ch := make(chan model.Event, h.buffer)
 	h.subs[ch] = struct{}{}
 	return backlog, ch, func() {
 		h.mu.Lock()
@@ -387,6 +415,7 @@ func (h *hub) subscribe() ([]model.Event, <-chan model.Event, func()) {
 			delete(h.subs, ch)
 			close(ch)
 		}
+		delete(h.dropped, ch)
 	}
 }
 

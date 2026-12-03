@@ -205,7 +205,7 @@ event: scan_finished
 data: {"type":"scan_finished","scan_id":"…","message":"30/100 F"}
 ```
 
-On connect to a **running** scan the server sends every event so far, then follows live, and closes after `scan_finished`. A **finished** scan's stream is rebuilt from the saved `ScanResult` in the same order (`scan_started`, `tools_listed`, cells, findings, `scan_finished`) and closes; no separate events table is needed. If a scan can't run at all (bad policy, failed save), the stream carries one `scan_failed` event with the error in `message`, and the next scan can start immediately. A heartbeat comment (`: ping`) every 15 s keeps connections open. Cells arrive per rule as each rule finishes, so slow endpoints don't hold back the matrix.
+On connect to a **running** scan the server sends every event so far, then follows live, and closes after `scan_finished`. A **finished** scan's stream is rebuilt from the saved `ScanResult` in the same order (`scan_started`, `tools_listed`, cells, findings, `scan_finished`) and closes; no separate events table is needed. If a scan can't run at all (bad policy, failed save), the stream carries one `scan_failed` event with the error in `message`, and the next scan can start immediately. A client that falls more than 1,024 events behind is dropped so it can't stall the scan; it receives a final `stream_lagged` event and should reconnect, which replays the scan from the start. A heartbeat comment (`: ping`) every 15 s keeps connections open. Cells arrive per rule as each rule finishes, so slow endpoints don't hold back the matrix.
 
 ### 5.2 Data models
 

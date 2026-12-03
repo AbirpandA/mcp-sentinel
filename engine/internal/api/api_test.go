@@ -422,3 +422,53 @@ func TestDemoDisabledWithoutSandboxURL(t *testing.T) {
 		t.Errorf("demo without sandbox = %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestHubDropsSlowSubscriberAndReportsLag(t *testing.T) {
+	h := newHubWithBuffer(2)
+	_, ch, unsubscribe := h.subscribe()
+	defer unsubscribe()
+	for i := 0; i < 5; i++ { // nobody reads: buffer of 2 overflows
+		h.publish(model.Event{Type: "cell"})
+	}
+	n := 0
+	for range ch {
+		n++
+	}
+	if n != 2 {
+		t.Errorf("received %d buffered events before the drop, want 2", n)
+	}
+	if !h.lagged(ch) {
+		t.Error("a dropped subscriber must be reported as lagged, not as a finished scan")
+	}
+
+	_, ch2, _ := h.subscribe()
+	h.close()
+	for range ch2 {
+	}
+	if h.lagged(ch2) {
+		t.Error("a subscriber closed because the scan ended is not lagged")
+	}
+}
+
+func TestStreamTellsLaggingClientToReconnect(t *testing.T) {
+	var buf strings.Builder
+	h := newHubWithBuffer(2)
+	_, ch, _ := h.subscribe()
+	for i := 0; i < 5; i++ {
+		h.publish(model.Event{Type: "cell", ScanID: "scan-x"})
+	}
+	for range ch {
+	}
+	writeStreamEnd(&buf, h, ch, "scan-x")
+	if !strings.Contains(buf.String(), "event: stream_lagged") || !strings.Contains(buf.String(), "reconnect") {
+		t.Errorf("end of stream = %q", buf.String())
+	}
+	buf.Reset()
+	h2 := newHubWithBuffer(2)
+	_, ch2, _ := h2.subscribe()
+	h2.close()
+	writeStreamEnd(&buf, h2, ch2, "scan-x")
+	if buf.Len() != 0 {
+		t.Errorf("normal end wrote %q", buf.String())
+	}
+}
