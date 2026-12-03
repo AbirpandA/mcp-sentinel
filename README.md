@@ -3,7 +3,7 @@
 **Proves that one user's AI agent can't reach another user's (or another company's) data through your MCP server.**
 Deterministic, fully offline, CI-ready.
 
-![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox%20%26%20dashboard-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+[![CI](https://github.com/AbirpandA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/AbirpandA/mcp-sentinel/actions/workflows/ci.yml) ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox%20%26%20dashboard-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 > **Status:** hackathon build complete. The engine with all identity-hop checks, the local API with live streaming, the demo target, the Control Room dashboard, a real-CVE proof on the official Python SDK, and demo tooling all work today.
 
@@ -620,6 +620,8 @@ mcp-sentinel/
 Every file and the logic it holds: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#6-repository-structure-and-file--logic-map).
 
 ### Checks to run before committing
+
+CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, in four jobs: engine, sandbox, dashboard and the real-SDK fixture.
 
 ```bash
 cd engine    && go vet ./... && go test -count=1 -race ./... && go build ./...

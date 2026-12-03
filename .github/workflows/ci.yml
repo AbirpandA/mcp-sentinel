@@ -1,0 +1,95 @@
+# Runs the same checks as CLAUDE.md on every push to main and every pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Vet
+        run: go vet ./...
+      - name: Test (uncached, race detector; includes the contract fixtures)
+        run: go test -count=1 -race ./...
+      - name: Build
+        run: go build ./...
+
+  sandbox:
+    name: Sandbox (demo target)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sandbox/package-lock.json
+      - run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Smoke test (every misconfiguration, vulnerable and patched)
+        run: npm run smoke
+
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - name: Unit and contract tests
+        run: npm test
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+
+  real-sdk:
+    name: Real SDK (CVE-2026-52869)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fetch the official SDK wheels (1.27.1 and 1.27.2)
+        run: ./fixtures/py-sdk-session/fetch-wheels.sh
+        env:
+          PYTHON: python
+      - name: Verify (1.27.1 must fail, 1.27.2 must pass)
+        run: ./fixtures/py-sdk-session/verify.sh
+        env:
+          PYTHON: python
