@@ -262,7 +262,7 @@ go build -o bin/audit ./cmd/audit
 ### 3. The 3-minute demo (today, CLI)
 
 ```bash
-./bin/audit run --policy ../sandbox/roles.yaml                     # red: 30/100 F
+./bin/audit run --policy ../sandbox/roles.yaml                     # red: 20/100 F
 curl -XPOST localhost:4000/debug/rug-pull                          # tamper with get_invoice
 ./bin/audit run --policy ../sandbox/roles.yaml -d                  # + SCHEMA_DRIFT, TOOL_POISONING: 0/100 F
 curl -XPOST localhost:4000/debug/mode -H 'content-type: application/json' -d '{"mode":"patched"}'

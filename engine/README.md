@@ -43,7 +43,7 @@ go build -o bin/audit ./cmd/audit
 
 ```bash
 (cd ../sandbox && npm start) &
-./bin/audit run --policy ../sandbox/roles.yaml                # pins manifest; BOLA/BFLA/missing-auth fail -> 30/100 F
+./bin/audit run --policy ../sandbox/roles.yaml                # pins manifest; BOLA (REST + MCP)/BFLA/missing-auth fail -> 20/100 F
 curl -XPOST localhost:4000/debug/rug-pull
 ./bin/audit run --policy ../sandbox/roles.yaml -d             # + SCHEMA_DRIFT and POISON on get_invoice -> 0/100 F
 curl -XPOST localhost:4000/debug/mode -H 'content-type: application/json' -d '{"mode":"patched"}'
