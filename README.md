@@ -1,0 +1,455 @@
+# MCP Sentinel
+
+**Proves that one user's AI agent can't reach another user's (or another company's) data through your MCP server.**
+Deterministic, fully offline, CI-ready.
+
+![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
+
+> **Status:** the v1 CLI engine and the demo sandbox work today. The identity-hop checks, the local API and the dashboard are in progress. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
+
+---
+
+## Contents
+
+1. [The problem](#the-problem)
+2. [What MCP Sentinel is](#what-mcp-sentinel-is)
+3. [How it works](#how-it-works)
+4. [Expected results](#expected-results)
+5. [Quick start](#quick-start)
+6. [Using it on your own API](#using-it-on-your-own-api)
+7. [Feature status](#feature-status)
+8. [Repository structure](#repository-structure)
+9. [How it compares](#how-it-compares)
+10. [Limitations](#limitations)
+11. [Roadmap](#roadmap)
+12. [Team](#team)
+13. [Security note and license](#security-note-and-license)
+
+---
+
+## The problem
+
+### MCP adds a hop, and identity gets lost at the hop
+
+The **Model Context Protocol (MCP)** is the standard way AI agents call tools. A company that wants agents to use its product puts an **MCP server** in front of its existing REST API. The MCP server exposes tools like `get_invoice` or `search_customers`, and when an agent calls a tool, the MCP server calls the backend API.
+
+Every request now makes one more hop:
+
+```
+  Bob's AI agent ──(Bob's token)──▶  MCP server  ──(whose identity?)──▶  Backend REST API
+                                         │
+                       Does the backend still see "Bob"?
+                       Or a shared service account that can see everything?
+```
+
+Your REST API may enforce access control perfectly. But if the MCP server calls it with its own powerful credentials, forwards the wrong token, mixes up sessions, or returns rows it never filtered, **Bob's agent gets data Bob could never get directly.** Bob is authenticated, but he isn't authorized for what comes back.
+
+### This is how real MCP breaches happen
+
+| Incident | What went wrong | Shape |
+|---|---|---|
+| **Asana MCP server** (June 2025) | An authenticated MCP server returned data across tenant boundaries, affecting about 1,000 customer organisations | Cross-tenant leak after a valid login |
+| **Mittwald** (Oct 2026, disclosed Nov 2026) | An MCP server flaw let an attacker read customers' access tokens; 56 customer projects were compromised | Identity and credentials leaked through the MCP layer |
+| **CVE-2026-52869** (official MCP Python SDK < 1.27.2) | Sessions weren't bound to the user who created them. Any valid token plus someone else's session ID took over their session | Session not bound to the user |
+| **CVE-2026-111771** (official MCP TypeScript SDK) | Server bearer auth couldn't check a token's audience, so tokens issued for another service were accepted | Confused deputy / token passthrough |
+
+None of these were "no login at all" bugs. In every case the caller **was** authenticated. The failure was what happened **after** the token was accepted.
+
+### Why existing tools miss it
+
+- **Status-code scanners can't see it.** A leaking `search_invoices` returns **HTTP 200 for everyone**, because it's supposed to return 200. The bug is in *which rows* come back, not in the status code.
+- **MCP tool scanners** (such as Snyk Agent Scan and Cisco mcp-scanner) look at tool *descriptions* for prompt injection and poisoning. They don't call the tools as different users.
+- **OAuth conformance testers** (such as mcp-authlab, authgent and MCPJam) test the *front door*: discovery, token issuance and scopes. They stop once the token is accepted.
+
+Nobody deterministically tests whether **the user's identity survives the hop.** That's the gap MCP Sentinel fills.
+
+---
+
+## What MCP Sentinel is
+
+MCP Sentinel is a **local security auditor**. You tell it who your test users are and what each one is allowed to see. It then **acts as each user**, calling your REST API directly and calling the same functionality through your MCP server, and checks every response against your policy. Responses are checked down to the individual rows and fields.
+
+**It answers questions like:**
+- Can Bob (company Globex) read an Acme invoice through the MCP server, even though the REST API blocks him?
+- Does `search_invoices` return rows from other tenants with a cheerful `200 OK`?
+- If Bob replays Alice's MCP session ID with his own token, does he get her session?
+- Does the server accept a token that was issued for a different service?
+- Did someone change a tool's description or schema after you approved it (a "rug pull")?
+
+**Design principles:**
+- **Deterministic verdicts.** Pass or fail is decided by code: status-code rules, row ownership, field checks and SHA-256 hashes. No LLM ever decides a verdict, so the same input always gives the same result.
+- **100% offline.** Everything runs on `localhost`. No cloud, no telemetry, no API keys.
+- **Evidence, not opinions.** Every finding shows exactly what was expected, what was observed, and a concrete fix.
+- **Never falsely green.** If a check errors or the target is unreachable, the scan is marked `INCOMPLETE` instead of passing.
+- **CI-ready.** Exit codes let you fail a build on high-severity findings.
+
+### What it checks
+
+| Check | What it catches | OWASP MCP | Status |
+|---|---|---|---|
+| **Role permission matrix** | Every rule run as every role through REST and MCP: wrong allow/deny (BOLA/IDOR, BFLA, missing auth on a tool) | MCP02, MCP07 | ✅ Done |
+| **Structural leak detection** | Forbidden fields in a response (even inside a `403` body); a denied role's response sharing JSON keys with an allowed role's response | MCP07, MCP10 | ✅ Done |
+| **Tool pinning and drift** | SHA-256 of each tool's name, description, input schema and annotations; field-level diff when a tool changes after approval (rug pull) | MCP03 | ✅ Done |
+| **Tool poisoning and hygiene** | Instruction-like text hidden in tool descriptions; state-changing tools without `destructiveHint` | MCP03 | ✅ Done |
+| **Row-level ownership** (`CROSS_TENANT_LEAK`) | Any returned row belonging to another tenant or user, even on `200` | MCP10 | 🗓 Phase 4 |
+| **REST ↔ MCP parity** (`DELEGATION_BYPASS`) | An MCP tool gives a role access that the backing REST endpoint denies (confused deputy) | MCP01, MCP07 | 🗓 Phase 4 |
+| **Session-binding probe** | A user's MCP session ID replayed with another user's token is accepted (CVE-2026-52869 class) | MCP07 | 🗓 Phase 4 |
+| **Token audience probe** | Tokens issued for a different resource are accepted; missing RFC 9728 protected-resource metadata | MCP01 | 🗓 Phase 4 |
+| **Destructive tool safety** | MCP tools marked destructive or not read-only are never called unless the policy says `unsafe: true` | n/a (safety) | 🗓 Phase 2 |
+
+---
+
+## How it works
+
+### Architecture
+
+```
+┌──────────────────────┐      JSON REST + SSE      ┌──────────────────────────────┐
+│  Dashboard  :3000    │ ◀───────────────────────▶ │  Engine  :8080               │
+│  Next.js + Tailwind  │   /api/scans, /stream     │  Go CLI  +  local API (v2)   │
+│  (Phase 6)           │                           │  SQLite: scans, findings,    │
+└──────────────────────┘                           │  matrix cells, tool hashes   │
+                                                   └──────────────┬───────────────┘
+                                                                  │ acts as each role
+                                       REST calls │               │ MCP tools/list + tools/call
+                                                  ▼               ▼
+                                   ┌───────────────────────────────────────────────┐
+                                   │  Target  :4000  (your API, or the sandbox)    │
+                                   │  REST API  ◀── backend calls ──  MCP server   │
+                                   └───────────────────────────────────────────────┘
+```
+
+- **Engine** (`engine/`): Go. Runs scans, decides verdicts, stores results in SQLite. Works as a CLI today (`audit run`); `audit serve` (local API for the dashboard) is coming in Phase 2.
+- **Sandbox** (`sandbox/`): a deliberately vulnerable "Acme Billing" REST API plus MCP server with switchable misconfigurations, so you can see red, then green.
+- **Dashboard** (`dashboard/`): the "Control Room" for running scans, watching the matrix fill live, and explaining findings. Coming in Phase 6.
+
+### What happens during a scan
+
+1. **Load the policy.** `roles.yaml` lists the test roles and their credentials, plus rules saying which role should be allowed or denied for each resource. The OpenAPI spec is read too.
+2. **List and pin MCP tools.** The engine calls `tools/list`, hashes each tool's canonical definition with SHA-256, and compares the hashes with the baseline stored in SQLite. The first scan creates the baseline.
+3. **Plan the checks.** Explicit rules come first. Extra `auto-*` rules are generated for GET operations whose OpenAPI entry has `x-required-role` and example parameters. Unsafe methods run only with `unsafe: true`. Anything that isn't covered becomes an informational note.
+4. **Run concurrently.** A bounded, rate-limited worker pool runs every rule as every role, with one MCP session per role and explicit timeouts. Redirects are never followed.
+5. **Decide verdicts with code.**
+   - `allow` means a 2xx status.
+   - `deny` means 401, 403 or 404.
+   - Anything else, or a transport error, is `ERROR`, never a pass.
+   - Structural checks then look for forbidden fields and for key overlap with an allowed role's response.
+6. **Score and report.** Score starts at 100. Each affected rule or tool subtracts once, at its worst severity: critical 20, high 10, medium 5, low 2. Results are saved to SQLite and printed. Live updates to the dashboard over SSE are planned.
+
+### What a finding looks like
+
+Every finding always includes `id`, `severity`, `owasp_mcp_id`, `expected`, `observed` and `remediation_snippet`:
+
+```json
+{
+  "id": "AUTHZ-rest-invoice-owner-only-user_b",
+  "severity": "high",
+  "owasp_mcp_id": "MCP07",
+  "category": "AUTHZ_VIOLATION",
+  "title": "user_b permitted on GET /api/invoices/{id}",
+  "resource": "GET /api/invoices/{id}",
+  "role": "user_b",
+  "rule_id": "rest-invoice-owner-only",
+  "expected": "deny (401/403/404) for user_b; Invoices readable only by owner or admin",
+  "observed": "status 200 (allowed); response shares 7/7 JSON keys with admin's response; sensitive fields exposed: customer, amount_cents, owner_id",
+  "remediation_snippet": "// Express: enforce object ownership on every read, not just authentication (BOLA / IDOR)\nrouter.get(\"/api/invoices/:id\", requireAuth, async (req, res) => { ... if (req.user.role !== \"admin\" && record.owner_id !== req.user.id) return res.status(403) ... })"
+}
+```
+
+*(This is real engine output; the remediation snippet is shortened here. The full one is a complete, copyable Express handler.)*
+
+Finding IDs are stable across scans (for example `AUTHZ-<rule>-<role>` or `DRIFT-<tool>`), so you can track a specific issue over time.
+
+---
+
+## Expected results
+
+### Today (v1 CLI against the sandbox)
+
+These are real outputs from scanning the sandbox.
+
+**Vulnerable mode:** 9 findings, score **30/100 (F)**, exit code `1`:
+
+```
+PERMISSION MATRIX   (expected/observed status; ✔ pass ✘ fail ! error)
+RULE                             RESOURCE                       ADMIN        USER_A       USER_B       UNAUTHENTICATED
+rest-invoice-owner-only          GET /api/invoices/{id}         ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
+rest-invoice-owner-only-reverse  GET /api/invoices/{id}         ✔ allow/200  ✘ deny /200  ✔ allow/200  ✔ deny /401
+rest-admin-users                 GET /api/admin/users           ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
+rest-admin-payroll-export        GET /api/admin/payroll/export  ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
+rest-me-requires-auth            GET /api/me                    ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
+mcp-export-payroll-admin-only    mcp:export_payroll             ✔ allow/200  ✘ deny /200  ✘ deny /200  ✘ deny /200
+mcp-get-invoice-owner-only       mcp:get_invoice                ✔ allow/200  ✔ allow/200  ✔ deny /403  ✔ deny /401
+mcp-delete-employee-admin-only   mcp:delete_employee            ✔ allow/200  ✔ deny /403  ✔ deny /403  ✔ deny /401
+...
+FINDINGS (9)
+SEVERITY  OWASP  ID                                                   ROLE             ISSUE
+CRITICAL  MCP07  AUTHZ-mcp-export-payroll-admin-only-unauthenticated  unauthenticated  unauthenticated permitted on mcp:export_payroll
+CRITICAL  MCP02  AUTHZ-rest-admin-payroll-export-user_a               user_a           user_a permitted on GET /api/admin/payroll/export
+HIGH      MCP07  AUTHZ-rest-invoice-owner-only-user_b                 user_b           user_b permitted on GET /api/invoices/{id}
+...
+POSTURE SCORE 30/100 (F)   MCP02×4  MCP07×5
+```
+
+**After a rug pull** (`POST /debug/rug-pull`): `get_invoice` changes, and the scan adds `SCHEMA_DRIFT` (with a field-by-field diff) and `TOOL_POISONING` findings, for **0/100 (F)**.
+
+**Patched mode:** every cell green, tool hashes `MATCH`, **100/100 (A)**, exit code `0`.
+
+### Grades and exit codes
+
+| Score | Grade |
+|---|---|
+| ≥ 90 | A |
+| ≥ 80 | B |
+| ≥ 70 | C |
+| ≥ 50 | D |
+| < 50 | F |
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Clean, or nothing at or above `--fail-on` |
+| `1` | At least one finding at or above `--fail-on` (default `high`) |
+| `2` | The scan couldn't finish: unreachable target or errored checks. The grade is `INCOMPLETE` |
+
+### When v2 is finished
+
+- **Vulnerable sandbox** produces `DELEGATION_BYPASS` (MCP tool leaks what REST blocks), `CROSS_TENANT_LEAK` (Globex rows in Bob's results), session-hijack and wrong-audience findings, on top of BOLA, BFLA, missing auth and drift.
+- **Patched sandbox** gives **100/100**, exit `0`.
+- **The real official Python SDK:** the session probe fails on `mcp==1.27.1` and passes on `mcp==1.27.2`, which shows it works on real code, not only our own sandbox.
+- **The dashboard** shows:
+  - the matrix filling in live;
+  - the **Identity Hop view** (`Bob's agent → MCP server → Backend`, with the identity each hop saw, e.g. `bob` → `svc-admin`);
+  - side-by-side evidence for each finding;
+  - one-click "Trigger rug pull" and "Apply fix & re-scan";
+  - scan history with a score trend;
+  - Markdown/PDF report export.
+
+*Dashboard screenshots: placeholder until Phase 6.*
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- **Go 1.26+** (engine)
+- **Node.js 20+** and npm (sandbox; dashboard later)
+- macOS or Linux. No internet needed after installing dependencies.
+
+### 1. Start the vulnerable sandbox
+
+```bash
+cd sandbox
+npm install
+npm run build
+npm start                 # vulnerable mode on http://localhost:4000
+# npm run start:patched   # every misconfiguration fixed
+# npm run smoke           # self-test of both modes
+```
+
+### 2. Build and run the engine
+
+```bash
+cd engine
+go build -o bin/audit ./cmd/audit
+./bin/audit run --policy ../sandbox/roles.yaml            # first scan pins the MCP manifest
+./bin/audit run --policy ../sandbox/roles.yaml --details  # expected / observed / fix per finding
+./bin/audit run --policy ../sandbox/roles.yaml --json     # full result for tooling
+```
+
+### 3. The 3-minute demo (today, CLI)
+
+```bash
+./bin/audit run --policy ../sandbox/roles.yaml                     # red: 30/100 F
+curl -XPOST localhost:4000/debug/rug-pull                          # tamper with get_invoice
+./bin/audit run --policy ../sandbox/roles.yaml -d                  # + SCHEMA_DRIFT, TOOL_POISONING: 0/100 F
+curl -XPOST localhost:4000/debug/mode -H 'content-type: application/json' -d '{"mode":"patched"}'
+./bin/audit run --policy ../sandbox/roles.yaml                     # green: 100/100 A
+```
+
+### 4. Dashboard (Phase 6, planned)
+
+```bash
+./bin/audit serve                 # local API on :8080 (Phase 2)
+cd dashboard && npm install && npm run dev   # http://localhost:3000
+```
+
+### Useful flags
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--db` | `sentinel.db` | SQLite file for scans, findings, cells and tool baselines |
+| `--concurrency` | `8` | Max checks in flight |
+| `--rps` | `50` | Max checks started per second (`0` = unlimited) |
+| `--timeout` | `5s` | Per-request deadline |
+| `--fail-on` | `high` | Exit 1 at or above this severity (`none` to disable) |
+| `--repin` | | Accept the current MCP manifest as the new baseline |
+| `--no-mcp` | | REST only |
+| `--show-info` | | List informational coverage notes |
+
+---
+
+## Using it on your own API
+
+1. **Create a test identity per role (and per tenant).** For example an admin, two users in company A and one user in company B. Use a staging environment, never production data.
+2. **Write `roles.yaml`.** It says where the target is, how each role authenticates, and what each role should be allowed to do:
+
+```yaml
+version: 1
+target:
+  base_url: http://localhost:4000
+  mcp_url: http://localhost:4000/mcp
+  openapi: ./openapi.yaml
+
+roles:
+  admin:           { auth: { type: bearer, token: admin-token } }
+  user_a:          { auth: { type: bearer, token: user-a-token } }
+  user_b:          { auth: { type: bearer, token: user-b-token } }
+  unauthenticated: { auth: { type: none } }
+
+rules:
+  - id: rest-invoice-owner-only
+    resource: { kind: rest, method: GET, path: "/api/invoices/{id}" }
+    params: { id: inv-1001 }               # owned by user_a
+    expect: { admin: allow, user_a: allow, user_b: deny, unauthenticated: deny }
+    forbidden_fields: [customer, amount_cents]   # must never appear for denied roles
+    severity: high
+    owasp_mcp_id: MCP07
+    remediation_hint: Check invoice.owner_id === caller.id before returning it.
+
+  - id: mcp-get-invoice-owner-only
+    resource: { kind: mcp_tool, name: get_invoice, arguments: { invoice_id: inv-1001 } }
+    expect: { admin: allow, user_a: allow, user_b: deny, unauthenticated: deny }
+    severity: high
+    owasp_mcp_id: MCP07
+
+mcp:
+  pin_with_role: admin
+  drift: { severity: critical, owasp_mcp_id: MCP03 }
+```
+
+   Coming in Phase 4:
+   - role `attrs` such as `tenant` and `user_id`;
+   - `row_owner`, which fails if any row belongs to someone else;
+   - `parity_with`, which links an MCP rule to its REST twin;
+   - a `target.oauth` block for the audience probe.
+
+   The full annotated example is [sandbox/roles.yaml](sandbox/roles.yaml).
+3. **Annotate your OpenAPI spec (optional).** Add `x-required-role: public|user|admin` to GET operations to get automatic checks, and `x-sentinel-skip: true` to exclude routes.
+4. **Run it in CI:**
+
+```bash
+./bin/audit run --policy roles.yaml --fail-on high --json > sentinel-report.json
+```
+
+   The build fails (exit `1`) on high or critical findings and errors (exit `2`) if the target is unreachable, so a dead staging server never looks green.
+
+---
+
+## Feature status
+
+| Area | Feature | Status |
+|---|---|---|
+| Engine | `audit run` CLI, policy and OpenAPI loading, auto rules, coverage notes | ✅ Done |
+| Engine | SHA-256 tool pinning, drift diff, poisoning and hygiene checks | ✅ Done |
+| Engine | Concurrent, rate-limited role matrix with structural leak detection | ✅ Done |
+| Engine | Scoring, OWASP summary, terminal tables, JSON output, SQLite history, CI exit codes | ✅ Done |
+| Sandbox | REST + MCP server, 4 misconfigurations, `/debug` controls, smoke test | ✅ Done |
+| Docs | README, requirements, rewritten spec, phase plan | 🚧 Phase 1 |
+| Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | 🗓 Phase 2 |
+| Sandbox | Tenants, MCP tools that call the REST API, 4 identity misconfigurations | 🗓 Phase 3 |
+| Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes | 🗓 Phase 4 |
+| Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
+| Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | 🗓 Phase 6 |
+| Demo | Script, slides, video | 🗓 Phase 7 |
+
+---
+
+## Repository structure
+
+```
+mcp-sentinel/
+├── README.md              ← you are here
+├── Claude.md              rules for AI-assisted development in this repo
+├── docs/
+│   ├── REQUIREMENTS.md    features, requirements, tech stack, file-by-file logic map
+│   ├── SPEC.md            architecture, data models, API contract, demo scenarios
+│   └── PLAN.md            phase-by-phase execution plan and status
+├── engine/                Go CLI + (soon) local API, SQLite        → engine/README.md
+│   ├── cmd/audit/         CLI entry point
+│   └── internal/          policy, openapi, mcp, pin, planner, matrix,
+│                          inspector, remediate, report, scan, store, model
+├── sandbox/               deliberately vulnerable demo target      → sandbox/README.md
+│   ├── src/               Express REST API, MCP server, toggles, /debug
+│   ├── openapi.yaml       REST surface description
+│   └── roles.yaml         the test policy used in the demo
+└── dashboard/             Next.js Control Room (Phase 6)
+```
+
+Every file and the logic it holds is listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#repository-structure-and-file--logic-map).
+
+---
+
+## How it compares
+
+MCP Sentinel **complements** these tools; it doesn't replace them.
+
+| Tool | Focus | Calls tools as different users? | Row-level tenant checks? | Offline / deterministic |
+|---|---|---|---|---|
+| Snyk Agent Scan, Cisco mcp-scanner | Tool descriptions: poisoning, prompt injection | No | No | Partly (some use LLMs) |
+| mcp-authlab, authgent, MCPJam | OAuth front door: discovery, tokens, scopes | Limited | No | Yes |
+| **MCP Sentinel** | Authorization **after** the token is accepted, across the REST ↔ MCP hop | **Yes, every rule × every role** | **Yes (Phase 4)** | **Yes** |
+
+A good setup uses a tool scanner for descriptions, an OAuth tester for the front door, and MCP Sentinel for what happens after.
+
+---
+
+## Limitations
+
+We'd rather be honest than oversell:
+
+- **Policies are hand-written.** Sentinel checks what you tell it to expect; it doesn't guess your access rules.
+- **You need test identities** in each role and tenant you want to check.
+- **Only Streamable HTTP MCP servers** are supported; `stdio` transport isn't.
+- **Score weights are a heuristic** for prioritising, not an industry standard.
+- **OWASP MCP Top 10 is still a draft (v0.1).** IDs used: MCP01 token mismanagement, MCP02 scope creep, MCP03 tool poisoning, MCP07 authN/Z, MCP10 context over-sharing.
+- **It tests what it can reach.** Rules and auto rules cover listed endpoints and tools; everything else is reported as a coverage note, not as a pass.
+- **The sandbox is a reproduction.** The official-SDK CVE fixture (Phase 5) is how we show results on unmodified real code.
+
+---
+
+## Roadmap
+
+| Phase | Goal | Status |
+|---|---|---|
+| 0. Foundations | v1 sandbox + CLI engine | ✅ |
+| 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | 🚧 |
+| 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | 🗓 |
+| 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | 🗓 |
+| 4. Identity checks | Row ownership, parity, session and audience probes | 🗓 |
+| 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🗓 |
+| 6. Dashboard | Control Room with Identity Hop view | 🗓 |
+| 7. Demo and submission | Script, slides, video | 🗓 |
+
+After the hackathon: stdio transport, policy generation from OpenAPI, a GitHub Action, and in-dashboard policy editing. Details are in [docs/PLAN.md](docs/PLAN.md).
+
+---
+
+## Team
+
+| Name | Role | GitHub | Owns |
+|---|---|---|---|
+| **Abir Panda** | Solo developer, team lead | [@AbirpandA](https://github.com/AbirpandA) | Research, sandbox, engine, dashboard, pitch |
+
+- **Live URL:** none. MCP Sentinel runs only on `localhost` by design (it's an offline security tool).
+- **Demo video:** *link coming in Phase 7.*
+
+---
+
+## Security note and license
+
+⚠️ The `sandbox/` server is **insecure on purpose**. It binds to `127.0.0.1` only and uses fake, static demo tokens. Never expose it on a network or reuse its tokens.
+
+Only run MCP Sentinel against systems you own or have permission to test. Use staging environments and test accounts.
+
+License: *to be added.*
