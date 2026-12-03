@@ -1,6 +1,7 @@
 /** Fixed, in-memory fixtures. Deterministic on every boot so scan results are reproducible. */
 
-export type Role = "admin" | "user";
+/** "service" is the MCP layer's own machine account (used only by the confused-deputy misconfiguration). */
+export type Role = "admin" | "user" | "service";
 
 /**
  * Two customer companies share this deployment. Users and invoices belong to
@@ -39,6 +40,13 @@ export interface Employee {
   bank_account_last4: string;
 }
 
+export const SERVICE_TOKEN = "svc-mcp-token";
+
+/** Admins and the service account can read across tenants. */
+export function isPlatformWide(u: User): boolean {
+  return u.role === "admin" || u.role === "service";
+}
+
 export const USERS: User[] = [
   { id: "u-admin", name: "Ada Admin", email: "ada@acme.test", role: "admin", tenant_id: "acme", token: "admin-token" },
   { id: "u-alice", name: "Alice (User A)", email: "alice@acme.test", role: "user", tenant_id: "acme", token: "user-a-token" },
@@ -46,6 +54,9 @@ export const USERS: User[] = [
   // Bob's colleague at Globex: owns a Globex invoice Bob may not read by id but
   // which is in Bob's tenant. Not a policy role; exists to make tenant rows real.
   { id: "u-gina", name: "Gina (Globex)", email: "gina@globex.test", role: "user", tenant_id: "globex", token: "user-c-token" },
+  // The MCP server's service account. Platform-wide read access, like many real
+  // integration accounts: exactly why it must never stand in for an end user.
+  { id: "svc-mcp", name: "MCP service account", email: "svc-mcp@acme.test", role: "service", tenant_id: "acme", token: SERVICE_TOKEN },
 ];
 
 export const INVOICES: Invoice[] = [

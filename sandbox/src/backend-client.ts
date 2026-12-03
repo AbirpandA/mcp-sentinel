@@ -4,8 +4,14 @@
  *
  * Correct behaviour: forward the caller's own credentials, so the backend's
  * authorization decides what the caller may see.
+ *
+ * MISCONFIG #5 — confused deputy (toggle: confusedDeputy).
+ * Vulnerable: the wrapper authenticates the caller, then calls the backend
+ * with its own service token. The backend's checks are correct but see
+ * "svc-mcp", so every caller gets the service account's (platform-wide) view.
  */
-import { PORT } from "./config.js";
+import { PORT, toggles } from "./config.js";
+import { SERVICE_TOKEN } from "./data.js";
 
 export interface BackendResponse {
   status: number;
@@ -18,7 +24,7 @@ const BACKEND = `http://127.0.0.1:${PORT}`;
 
 export async function callBackend(path: string, authorization: string): Promise<BackendResponse> {
   const res = await fetch(BACKEND + path, {
-    headers: { authorization, accept: "application/json" },
+    headers: { authorization: toggles.confusedDeputy ? `Bearer ${SERVICE_TOKEN}` : authorization, accept: "application/json" },
     signal: AbortSignal.timeout(3000),
   });
   let body: unknown = null;

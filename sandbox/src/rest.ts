@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { requireAdmin, requireAuth, sendError } from "./auth.js";
 import { toggles } from "./config.js";
-import { EMPLOYEES, INVOICES, USERS, publicEmployee, publicUser } from "./data.js";
+import { EMPLOYEES, INVOICES, USERS, isPlatformWide, publicEmployee, publicUser } from "./data.js";
 
 export const restRouter = Router();
 
@@ -12,7 +12,7 @@ restRouter.get("/me", requireAuth, (req, res) => {
 /** Lists only the caller's invoices (admin sees all). Always correct. */
 restRouter.get("/invoices", requireAuth, (req, res) => {
   const u = req.user!;
-  const items = u.role === "admin" ? INVOICES : INVOICES.filter((i) => i.owner_id === u.id);
+  const items = isPlatformWide(u) ? INVOICES : INVOICES.filter((i) => i.owner_id === u.id);
   res.json({ items });
 });
 
@@ -27,7 +27,7 @@ restRouter.get("/invoices/:id", requireAuth, (req, res) => {
   if (!invoice) return sendError(res, 404, "Invoice not found");
 
   if (!toggles.bolaInvoice) {
-    const allowed = u.role === "admin" || invoice.owner_id === u.id;
+    const allowed = isPlatformWide(u) || invoice.owner_id === u.id;
     if (!allowed) return sendError(res, 403, "You do not own this invoice");
   }
   res.json(invoice);

@@ -66,7 +66,8 @@ try {
   check("admin list spans tenants", new Set((await rest("GET", "/api/invoices", "admin")).body.items.map((i) => i.tenant_id)).size, 2);
   check("bob's list is only his own", (await rest("GET", "/api/invoices", "user_b")).body.items.map((i) => i.id).join(","), "inv-2001");
 
-  console.log("\n== MCP wrapper calls the REST backend ==");
+  console.log("\n== MCP wrapper calls the REST backend (correct forwarding) ==");
+  await rest("POST", "/debug/toggles", undefined, { confusedDeputy: false });
   check("REST reports effective principal", (await rest("GET", "/api/me", "user_b")).principal, "u-bob");
   check("REST effective principal anonymous", (await rest("GET", "/api/me", "unauthenticated")).principal, "anonymous");
   const bobList = await callTool("user_b", "list_invoices");
@@ -76,9 +77,16 @@ try {
   check("get_invoice backend saw alice", (await callTool("user_a", "get_invoice", { invoice_id: "inv-1001" })).effective_principal, "u-alice");
   check("get_invoice anonymous rejected by wrapper", await toolStatus("unauthenticated", "get_invoice", { invoice_id: "inv-1001" }), 401);
   check("list_invoices anonymous rejected by wrapper", await toolStatus("unauthenticated", "list_invoices"), 401);
+  await rest("POST", "/debug/toggles", undefined, { confusedDeputy: true });
 
   console.log("\n== Vulnerable mode ==");
   check("#2 MCP get_invoice inherits backend BOLA", await toolStatus("user_b", "get_invoice", { invoice_id: "inv-1001" }), 200);
+  const deputy = await callTool("user_b", "list_invoices");
+  check("#5 confused deputy: backend saw service account", deputy.effective_principal, "svc-mcp");
+  check("#5 confused deputy: bob gets every tenant's invoices via MCP", deputy.body?.items?.length, 4);
+  check("#5 confused deputy: REST still correct for bob", (await rest("GET", "/api/invoices", "user_b")).body.items.length, 1);
+  check("#5 confused deputy: anonymous still rejected", await toolStatus("unauthenticated", "list_invoices"), 401);
+  check("#5 toggle listed in /debug/state", (await rest("GET", "/debug/state")).body.toggles.some((t) => t.name === "confusedDeputy" && t.vulnerable), true);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
   check("#3 user_a on /api/admin/users", (await rest("GET", "/api/admin/users", "user_a")).status, 200);
@@ -101,6 +109,9 @@ try {
   check("#3 admin on /api/admin/users", (await rest("GET", "/api/admin/users", "admin")).status, 200);
   check("#4 description restored", (await getInvoiceTool()).description, pinned.description);
   check("MCP get_invoice cross-user", await toolStatus("user_b", "get_invoice", { invoice_id: "inv-1001" }), 403);
+  const forwarded = await callTool("user_b", "list_invoices");
+  check("#5 patched: backend saw bob", forwarded.effective_principal, "u-bob");
+  check("#5 patched: bob gets only his invoices via MCP", forwarded.body?.items?.map((i) => i.id).join(","), "inv-2001");
   check("MCP delete_employee user_a", await toolStatus("user_a", "delete_employee", { employee_id: "emp-02" }), 403);
 } catch (err) {
   failures++;

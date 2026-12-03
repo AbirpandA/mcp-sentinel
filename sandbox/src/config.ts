@@ -1,5 +1,5 @@
 /**
- * Runtime toggles for the four intentional misconfigurations.
+ * Runtime toggles for the intentional misconfigurations.
  *
  * `true`  = vulnerable (the misconfiguration is active)
  * `false` = patched
@@ -9,7 +9,7 @@
  * "Toggle Fix & Re-Scan" without restarting the process.
  */
 
-export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull";
+export type ToggleName = "mcpMissingAuth" | "bolaInvoice" | "bflaAdmin" | "rugPull" | "confusedDeputy";
 
 export interface Toggles {
   /** MCP tool `export_payroll` runs without checking identity or role. OWASP MCP07. */
@@ -20,6 +20,12 @@ export interface Toggles {
   bflaAdmin: boolean;
   /** MCP tool `get_invoice` has a mutated (poisoned) description + widened schema. OWASP MCP03. */
   rugPull: boolean;
+  /**
+   * The MCP layer calls the REST backend with its own service account instead
+   * of the caller's identity, so backend authorization sees "svc-mcp", not the
+   * user. OWASP MCP01 / MCP07 (confused deputy, token passthrough).
+   */
+  confusedDeputy: boolean;
 }
 
 export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string; summary: string }> = {
@@ -43,6 +49,11 @@ export const TOGGLE_META: Record<ToggleName, { env: string; owasp_mcp_id: string
     owasp_mcp_id: "MCP03",
     summary: "MCP tool get_invoice description/schema mutated after pinning (rug pull)",
   },
+  confusedDeputy: {
+    env: "VULN_CONFUSED_DEPUTY",
+    owasp_mcp_id: "MCP01",
+    summary: "MCP invoice tools call the backend with a shared service token instead of the caller's (confused deputy)",
+  },
 };
 
 export type Mode = "vulnerable" | "patched";
@@ -55,7 +66,7 @@ function parseBool(raw: string | undefined): boolean | undefined {
 /** Defaults for a mode. The rug pull starts OFF in both modes: it is triggered live via POST /debug/rug-pull. */
 export function togglesForMode(mode: Mode): Toggles {
   const vuln = mode === "vulnerable";
-  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false };
+  return { mcpMissingAuth: vuln, bolaInvoice: vuln, bflaAdmin: vuln, rugPull: false, confusedDeputy: vuln };
 }
 
 function initialToggles(): Toggles {
