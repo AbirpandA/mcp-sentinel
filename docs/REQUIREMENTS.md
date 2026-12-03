@@ -101,7 +101,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-RPT-4 | Errored checks make the grade `INCOMPLETE` and hide the score | Dead target never shows green | ✅ |
 | FR-RPT-5 | Exit codes: `0` clean, `1` findings ≥ `--fail-on`, `2` incomplete | Verified by running against vulnerable, patched and stopped sandbox | ✅ |
 | FR-RPT-6 | Output formats: terminal tables, `--details`, `--json` | Each prints correctly | ✅ |
-| FR-RPT-7 | Markdown report | Golden-file test; includes score, matrix, findings with evidence and fixes | 🗓 P2 |
+| FR-RPT-7 | Markdown report | Golden-file test; includes score, matrix, findings with evidence and fixes; HTML-escaped so poisoning payloads stay visible on GitHub | ✅ |
 | FR-RPT-8 | PDF report | Browser print of the dashboard report view with print CSS | 🗓 P6 |
 | FR-RPT-9 | Remediation snippet for each category | Copyable code or config; new categories (P4) included | ✅ existing · 🗓 P4 new |
 | FR-RPT-10 | Persist scans, findings, cells and baselines in SQLite | Scan history queryable after restart | ✅ |
@@ -261,7 +261,7 @@ mcp-sentinel/
 | `internal/remediate/remediate.go` | Fix snippets per finding type (`Authz`, `LeakAllowed`, `LeakDenied`, `Mismatch`, `Drift`, `Poisoning`, `DestructiveHint`, `Coverage`, …) | ✅ |
 | `internal/report/score.go` | `Score` (0–100 + grade), `OwaspSummary` | ✅ |
 | `internal/report/table.go` | Terminal output: manifest, matrix, findings tables (`Print`, `SortFindings`) | ✅ |
-| `internal/report/markdown.go` | Markdown report generator | 🗓 P2 |
+| `internal/report/markdown.go` | Markdown report generator (`Markdown`), table/HTML escaping, safe code fences | ✅ |
 | `internal/scan/scan.go` | `Run`: orchestrates load → list tools → plan → inspect + matrix → score → persist; emits `model.Event` via `OnEvent` | ✅ |
 | `internal/store/store.go` | SQLite schema and access: `Open`, `SaveScan`, `Baselines`, `ReplaceBaselines`, `CountScans`; scan listing/loading 🗓 P2 | ✅ / 🗓 |
 | `internal/model/model.go` | Shared types and JSON contract (see §5.2) | ✅ |

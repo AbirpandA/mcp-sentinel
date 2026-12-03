@@ -70,7 +70,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] **Characterize `internal/scan`** (0% today) with an `httptest` fake target before changing it: event order, persisted result, INCOMPLETE on errors.
 - [x] **Per-rule streaming** (`internal/matrix/runner.go` `Run`). Test: a fast rule's cells are emitted before a slow rule's fake server responds.
 - [x] **MCP unsafe gating** (`internal/planner`). Only tools annotated `readOnlyHint: true` are called unless the rule has `unsafe: true`; others get a `COVERAGE-unsafe-tool-*` info note. (After a rug pull, `get_invoice` declares `readOnlyHint: false` and is no longer called.)
-- [ ] **Markdown report** (`internal/report/markdown.go`). Golden-file test `testdata/report.golden.md`.
+- [x] **Markdown report** (`internal/report/markdown.go`). Golden-file test `testdata/report.golden.md`.
 - [ ] **Store additions** (`internal/store`): `ListScans`, `GetScan`, `events` table for SSE replay. Round-trip tests.
 - [ ] **`audit serve`** (`internal/api/`, `cmd/audit/main.go`): endpoints and SSE per [SPEC §5](SPEC.md#5-engine-api-contract-audit-serve-phase-2); allowlisted `/api/demo/*` proxy; CORS for `:3000` only; `409` while a scan runs; bind 127.0.0.1. `httptest` test for each endpoint.
 - **Exit:** `curl -N localhost:8080/api/scans/<id>/stream` shows cells arriving incrementally; all handler tests green.
