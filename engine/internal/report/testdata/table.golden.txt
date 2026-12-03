@@ -1,0 +1,22 @@
+MCP Sentinel scan  scan-test
+target   http://localhost:4000   mcp http://localhost:4000/mcp
+policy   roles.yaml
+duration 978ms
+
+MCP MANIFEST (SHA-256 pinning)
+TOOL         SHA256        PINNED        STATUS
+get_invoice  29288b3533bd  aaaaaaaaaaaa  DRIFT
+whoami       76f7c63d6217  76f7c63d6217  MATCH
+
+PERMISSION MATRIX   (expected/observed status; ✔ pass ✘ fail ! error)
+RULE          RESOURCE                ADMIN        USER_B
+rest-invoice  GET /api/invoices/{id}  ✔ allow/200  ✘ deny /200
+mcp-payroll   mcp:export_payroll      ! allow/---      -       
+
+FINDINGS (2)
+SEVERITY  OWASP  ID                         ROLE    ISSUE
+CRITICAL  MCP03  DRIFT-get_invoice          -       get_invoice changed
+HIGH      MCP07  AUTHZ-rest-invoice-user_b  user_b  user_b permitted on GET /api/invoices/{id}
++ 1 informational coverage note(s); use --show-info to list them
+
+POSTURE SCORE 70/100 (C)   MCP03×1  MCP07×1
