@@ -52,10 +52,10 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-POL-3 | Rules target `rest` (method + path + params) or `mcp_tool` (name + arguments) and give `allow`/`deny` per role | Both kinds execute; path params substituted from `params` | ✅ |
 | FR-POL-4 | Rules may declare `forbidden_fields`, `forbidden_fields_all_roles`, `severity`, `owasp_mcp_id`, `remediation_hint`, `unsafe` | Each field changes evaluation/output as documented | ✅ |
 | FR-POL-5 | Read an OpenAPI 3.x spec; generate `auto-*` rules for GET operations with `x-required-role` and examples; honour `x-sentinel-skip` | Auto rules appear in the matrix; skipped routes never called | ✅ |
-| FR-POL-6 | Roles may carry `attrs` (e.g. `tenant`, `user_id`) | Attrs available to row-ownership checks; validated as strings | 🗓 P4 |
-| FR-POL-7 | Rules may declare `row_owner: {field, equals_role_attr}` | Validation rejects unknown attrs; used by FR-MAT-5 | 🗓 P4 |
-| FR-POL-8 | MCP rules may declare `parity_with: <rest-rule-id>` | Planner rejects links to missing or non-REST rules | 🗓 P4 |
-| FR-POL-9 | `target.oauth {token_url, resource, foreign_resource}` configures the audience probe | Missing block = probe skipped with an info note | 🗓 P4 |
+| FR-POL-6 | Roles may carry `attrs` (e.g. `tenant`, `user_id`) | Attrs available to row-ownership checks; validated as strings | ✅ |
+| FR-POL-7 | Rules may declare `row_owner: {field, equals_role_attr, exempt_roles}` | Rejects allowed, non-exempt roles lacking the attr and unknown exempt roles; used by FR-MAT-5 | ✅ |
+| FR-POL-8 | MCP rules may declare `parity_with: <rest-rule-id>` | Policy load rejects links to missing or non-REST rules, and parity_with on non-MCP rules | ✅ |
+| FR-POL-9 | `target.oauth {token_url, resource, foreign_resource, client_role, tool}` configures the audience probe; `probes.session_binding {mcp_url, owner_role, attacker_role, tool}` the session probe | Missing block = probe not run; incomplete blocks and anonymous/identical probe roles rejected | ✅ |
 
 ### 2.2 FR-INT — MCP integrity
 
@@ -78,17 +78,17 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-MAT-2 | Deterministic verdicts: `allow` = 2xx, `deny` = 401/403/404, MCP status from `structuredContent.status` | Any other status or transport error = `ERROR`, never `PASS` | ✅ |
 | FR-MAT-3 | Structural leak detection | Forbidden fields in any response (including 403 bodies) → `DATA_LEAK`; key overlap with an allowed role's response reported in `observed` | ✅ |
 | FR-MAT-4 | Stream results per rule as soon as that rule's jobs finish | Test: fast rule's cells emitted before slow rule's server responds | ✅ |
-| FR-MAT-5 | Row-level ownership | Any returned row whose `row_owner.field` ≠ the caller's attr → `CROSS_TENANT_LEAK`, even on 200; evidence lists offending row IDs | 🗓 P4 |
-| FR-MAT-6 | REST ↔ MCP parity | MCP rule allows a role that its `parity_with` REST rule denies (by observation) → `DELEGATION_BYPASS` | 🗓 P4 |
+| FR-MAT-5 | Row-level ownership | Any returned row whose `row_owner.field` ≠ the caller's attr → `CROSS_TENANT_LEAK`, even on 200; evidence lists offending row IDs | ✅ |
+| FR-MAT-6 | REST ↔ MCP parity | MCP rule allows a role its `parity_with` REST rule denies, or returns row ids REST didn't (by observation) → `DELEGATION_BYPASS` | ✅ |
 | FR-MAT-7 | Never follow redirects | 3xx is recorded, not followed | ✅ |
 
 ### 2.4 FR-PRB — Identity probes
 
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
-| FR-PRB-1 | Session-binding probe | Open a stateful MCP session as role A, replay `Mcp-Session-Id` with role B's token; expect 401/403/404; acceptance → `SESSION_HIJACK` (MCP07) | 🗓 P4 |
-| FR-PRB-2 | Token audience probe | Mint a token for `foreign_resource`, call MCP; acceptance → `TOKEN_AUDIENCE` (MCP01) | 🗓 P4 |
-| FR-PRB-3 | Protected-resource metadata check (RFC 9728) | `/.well-known/oauth-protected-resource` exists and lists `authorization_servers`; otherwise a medium finding | 🗓 P4 |
+| FR-PRB-1 | Session-binding probe | Open a stateful MCP session as role A, replay `Mcp-Session-Id` with role B's token; expect 401/403/404; acceptance → `SESSION_HIJACK` (MCP07); stateless server → info note | ✅ |
+| FR-PRB-2 | Token audience probe | Control call with an own-audience token must succeed; then a `foreign_resource` token; acceptance → `TOKEN_AUDIENCE` (MCP01) | ✅ |
+| FR-PRB-3 | Protected-resource metadata check (RFC 9728) | `/.well-known/oauth-protected-resource` exists and names the resource and lists `authorization_servers` (path-specific or root location); otherwise a medium finding | ✅ |
 | FR-PRB-4 | Real-SDK proof | Session probe fails against official Python SDK `mcp==1.27.1`, passes on `1.27.2`, offline | 🗓 P5 |
 
 ### 2.5 FR-RPT — Findings, scoring and reports
@@ -103,7 +103,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-RPT-6 | Output formats: terminal tables, `--details`, `--json` | Each prints correctly | ✅ |
 | FR-RPT-7 | Markdown report | Golden-file test; includes score, matrix, findings with evidence and fixes; HTML-escaped so poisoning payloads stay visible on GitHub | ✅ |
 | FR-RPT-8 | PDF report | Browser print of the dashboard report view with print CSS | 🗓 P6 |
-| FR-RPT-9 | Remediation snippet for each category | Copyable code or config; new categories (P4) included | ✅ existing · 🗓 P4 new |
+| FR-RPT-9 | Remediation snippet for each category | Copyable code or config; identity categories included | ✅ |
 | FR-RPT-10 | Persist scans, findings, cells and baselines in SQLite | Scan history queryable after restart | ✅ |
 
 ### 2.6 FR-API — Local engine API (`audit serve`, port 8080)
@@ -255,8 +255,8 @@ mcp-sentinel/
 | `internal/openapi/openapi.go` | Minimal OpenAPI 3.x reader: operations, `x-required-role`, `x-sentinel-skip`, path examples | ✅ |
 | `internal/mcp/client.go` | Streamable HTTP JSON-RPC client: `Connect`, `ListTools`, `CallTool`, JSON and SSE responses, typed errors | ✅ |
 | `internal/pin/pin.go` | Canonical JSON of a tool (`Canonical`), SHA-256 (`Hash`), field-level structural diff (`Diff`) | ✅ |
-| `internal/planner/planner.go` | `Build`: explicit rules + auto rules from OpenAPI + coverage notes; unsafe gating for REST methods and non-read-only MCP tools; parity link validation 🗓 P4 | ✅ / 🗓 |
-| `internal/matrix/runner.go` | Worker pool + rate limiter (`Runner.Run`) streaming each rule's row as it finishes, REST and MCP execution, one session per role, deterministic `Evaluate`, `KeySet` structural comparison; row ownership and parity 🗓 P4 | ✅ / 🗓 |
+| `internal/planner/planner.go` | `Build`: explicit rules + auto rules from OpenAPI + coverage notes; unsafe gating for REST methods and non-read-only MCP tools (parity links are validated at policy load) | ✅ |
+| `internal/matrix/runner.go` | Worker pool + rate limiter (`Runner.Run`) streaming each rule's row as it finishes, REST and MCP execution, one session per role, deterministic `Evaluate`, `KeySet` structural comparison, row ownership (`rowOwnership`), REST↔MCP `Parity`, `FromCallResult` | ✅ |
 | `internal/inspector/inspector.go` | `Inspect`: baseline pinning, drift, new/removed tools; `Hygiene`: poisoning patterns and `destructiveHint` | ✅ |
 | `internal/remediate/remediate.go` | Fix snippets per finding type (`Authz`, `LeakAllowed`, `LeakDenied`, `Mismatch`, `Drift`, `Poisoning`, `DestructiveHint`, `Coverage`, …) | ✅ |
 | `internal/report/score.go` | `Score` (0–100 + grade), `OwaspSummary` | ✅ |
@@ -266,8 +266,8 @@ mcp-sentinel/
 | `internal/store/store.go` | SQLite schema and access: `Open`, `SaveScan`, `GetScan`, `ListScans`, `Baselines`, `ReplaceBaselines`, `CountScans` | ✅ |
 | `internal/model/model.go` | Shared types and JSON contract (see §5.2) | ✅ |
 | `internal/api/api.go` | `audit serve` handlers, SSE hub (backlog + live fan-out), replay of saved scans, one-scan lock, demo allowlist proxy, CORS/origin guard | ✅ |
-| `internal/probes/session.go` | Session-binding probe | 🗓 P4 |
-| `internal/probes/audience.go` | Token audience and RFC 9728 probe | 🗓 P4 |
+| `internal/probes/session.go` | Session-binding probe (`SessionBinding`), probe `Result` type | ✅ |
+| `internal/probes/audience.go` | Token audience and RFC 9728 metadata probe (`Audience`) | ✅ |
 | `internal/*/*_test.go` | Unit tests (httptest fakes, table tests, golden files) | ✅ partial |
 
 ### 6.2 Sandbox (`sandbox/`)
@@ -286,7 +286,7 @@ mcp-sentinel/
 | `src/trace.ts` | Hop ring buffer behind `/debug/trace` | ✅ |
 | `src/oauth.ts` | Local HS256 token issuer, RFC 9728 metadata, JWT verification for MCP (`audienceUnchecked`) | ✅ |
 | `openapi.yaml` | REST surface with `x-required-role`, `x-sentinel-skip` on `/debug` | ✅ |
-| `roles.yaml` | Demo test policy (roles, rules, MCP pinning/hygiene config) | ✅ / 🗓 P4 extensions |
+| `roles.yaml` | Demo test policy (roles with attrs, rules incl. row_owner/parity_with, oauth and session probes, MCP pinning/hygiene) | ✅ |
 | `scripts/smoke.mjs` | Boots on :4999, asserts all 8 toggles in vulnerable and patched modes (78 checks) | ✅ |
 
 ### 6.3 Dashboard (`dashboard/`, P6)
@@ -327,10 +327,10 @@ mcp-sentinel/
 | `TOOL_POISONING` | Instruction-like text in a description | High | MCP03 | Remove hidden instructions | ✅ |
 | `HYGIENE` | State-changing tool without `destructiveHint`, or undeclared behaviour | Medium | MCP02 / MCP03 | Add annotations | ✅ |
 | `COVERAGE` | Operation/tool not covered by any rule | Info | — | Add a rule | ✅ |
-| `CROSS_TENANT_LEAK` | Returned row owned by another tenant/user | Critical | MCP10 | Filter by caller's tenant in the query | 🗓 P4 |
-| `DELEGATION_BYPASS` | MCP tool allows what its REST twin denies | Critical | MCP01 / MCP07 | Forward the caller's identity, not a service token | 🗓 P4 |
-| `SESSION_HIJACK` | Session replay with another user's token accepted | Critical | MCP07 | Bind sessions to the authenticated principal | 🗓 P4 |
-| `TOKEN_AUDIENCE` | Foreign-audience token accepted / no PRM metadata | High / Medium | MCP01 | Validate `aud` against this resource | 🗓 P4 |
+| `CROSS_TENANT_LEAK` | Returned row owned by another tenant/user | Critical | MCP10 | Filter by caller's tenant in the query | ✅ |
+| `DELEGATION_BYPASS` | MCP tool allows a role, or returns rows, its REST twin doesn't | Critical | MCP01 | Act as the caller (token exchange), not a service account | ✅ |
+| `SESSION_HIJACK` | Session replay with another user's token accepted | Critical | MCP07 | Bind sessions to the authenticated principal | ✅ |
+| `TOKEN_AUDIENCE` | Foreign-audience token accepted / no PRM metadata | High / Medium | MCP01 | Validate `aud` against this resource; publish RFC 9728 metadata | ✅ |
 
 ---
 

@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the CLI engine, the local API with live streaming, and the demo sandbox work today. The identity-hop checks and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** the CLI engine with all identity-hop checks, the local API with live streaming, and the demo sandbox work today. The real-SDK CVE proof and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -91,10 +91,10 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 | **Structural leak detection** | Forbidden fields in a response (even inside a `403` body); a denied role's response sharing JSON keys with an allowed role's response | MCP07, MCP10 | ✅ Done |
 | **Tool pinning and drift** | SHA-256 of each tool's name, description, input schema and annotations; field-level diff when a tool changes after approval (rug pull) | MCP03 | ✅ Done |
 | **Tool poisoning and hygiene** | Instruction-like text hidden in tool descriptions; state-changing tools without `destructiveHint` | MCP03 | ✅ Done |
-| **Row-level ownership** (`CROSS_TENANT_LEAK`) | Any returned row belonging to another tenant or user, even on `200` | MCP10 | 🗓 Phase 4 |
-| **REST ↔ MCP parity** (`DELEGATION_BYPASS`) | An MCP tool gives a role access that the backing REST endpoint denies (confused deputy) | MCP01, MCP07 | 🗓 Phase 4 |
-| **Session-binding probe** | A user's MCP session ID replayed with another user's token is accepted (CVE-2026-52869 class) | MCP07 | 🗓 Phase 4 |
-| **Token audience probe** | Tokens issued for a different resource are accepted; missing RFC 9728 protected-resource metadata | MCP01 | 🗓 Phase 4 |
+| **Row-level ownership** (`CROSS_TENANT_LEAK`) | Any returned row belonging to another tenant or user, even on `200` | MCP10 | ✅ Done |
+| **REST ↔ MCP parity** (`DELEGATION_BYPASS`) | An MCP tool gives a role access, or rows, that the backing REST endpoint doesn't (confused deputy) | MCP01 | ✅ Done |
+| **Session-binding probe** (`SESSION_HIJACK`) | A user's MCP session ID replayed with another user's token is accepted (CVE-2026-52869 class) | MCP07 | ✅ Done |
+| **Token audience probe** (`TOKEN_AUDIENCE`) | Tokens issued for a different resource are accepted; missing or wrong RFC 9728 protected-resource metadata | MCP01 | ✅ Done |
 | **Destructive tool safety** | MCP tools not declared read-only are never called unless the policy says `unsafe: true` | n/a (safety) | ✅ Done |
 
 ---
@@ -168,32 +168,37 @@ Finding IDs are stable across scans (for example `AUTHZ-<rule>-<role>` or `DRIFT
 
 These are real outputs from scanning the sandbox in vulnerable mode.
 
-**Vulnerable mode:** 10 findings, score **20/100 (F)**, exit code `1`:
+**Vulnerable mode:** 20 findings, score **0/100 (F)**, exit code `1`. The identity-hop rows (excerpt):
 
 ```
-PERMISSION MATRIX   (expected/observed status; ✔ pass ✘ fail ! error)
-RULE                               RESOURCE                       ADMIN        USER_A       USER_B       UNAUTHENTICATED
-rest-invoice-owner-only            GET /api/invoices/{id}         ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
-rest-admin-payroll-export          GET /api/admin/payroll/export  ✔ allow/200  ✘ deny /200  ✘ deny /200  ✔ deny /401
-mcp-export-payroll-admin-only      mcp:export_payroll             ✔ allow/200  ✘ deny /200  ✘ deny /200  ✘ deny /200
-mcp-get-invoice-owner-only         mcp:get_invoice                ✔ allow/200  ✔ allow/200  ✘ deny /200  ✔ deny /401
-mcp-list-invoices-requires-auth    mcp:list_invoices              ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
-mcp-search-invoices-requires-auth  mcp:search_invoices            ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
-auto-searchInvoices                GET /api/invoices/search       ✔ allow/200  ✔ allow/200  ✔ allow/200  ✔ deny /401
-...
-FINDINGS (10)
-SEVERITY  OWASP  ID                                                   ROLE             ISSUE
-CRITICAL  MCP07  AUTHZ-mcp-export-payroll-admin-only-unauthenticated  unauthenticated  unauthenticated permitted on mcp:export_payroll
-CRITICAL  MCP02  AUTHZ-rest-admin-payroll-export-user_a               user_a           user_a permitted on GET /api/admin/payroll/export
-HIGH      MCP07  AUTHZ-mcp-get-invoice-owner-only-user_b              user_b           user_b permitted on mcp:get_invoice
-HIGH      MCP07  AUTHZ-rest-invoice-owner-only-user_b                 user_b           user_b permitted on GET /api/invoices/{id}
-...
-POSTURE SCORE 20/100 (F)   MCP02×4  MCP07×6
+RULE                               RESOURCE                                         ADMIN         USER_A        USER_B       UNAUTHENTICATED
+rest-list-invoices                 GET /api/invoices                                ✔ allow/200   ✔ allow/200   ✔ allow/200  ✔ deny /401
+mcp-list-invoices-requires-auth    mcp:list_invoices                                ✔ allow/200   ✘ allow/200   ✘ allow/200  ✔ deny /401
+rest-search-invoices               GET /api/invoices/search                         ✔ allow/200   ✘ allow/200   ✘ allow/200  ✔ deny /401
+mcp-search-invoices-requires-auth  mcp:search_invoices                              ✔ allow/200   ✘ allow/200   ✘ allow/200  ✔ deny /401
+probe-session-binding              mcp session: http://localhost:4000/mcp/stateful      -         ✔ allow/200   ✘ deny /200      -
+probe-audience-own-token           mcp token audience: http://localhost:4000/mcp        -             -         ✔ allow/200      -
+probe-audience-foreign-token       mcp token audience: http://localhost:4000/mcp        -             -         ✘ deny /200      -
 ```
 
-> **Look at the green rows.** In this exact run, Bob's `list_invoices` returned all four invoices from both companies (the confused deputy), and both search rows returned Acme invoices to Bob, who works at Globex. Every one of those cells is **✔ allow/200**, because a 200 is what an authenticated user is supposed to get. Status-code checks can't see this bug class. Phase 4's row-ownership and REST↔MCP parity checks turn these cells red, and the session and audience probes catch #7 and #8.
+**The REST list is green and its MCP twin is red.** Every red cell above returned a normal **200**, which status-code tools score as a pass. Sentinel fails them on evidence:
 
-**After a rug pull** (`POST /debug/rug-pull`): `get_invoice` changes, and the scan adds `SCHEMA_DRIFT` (with a field-by-field diff) and `TOOL_POISONING` findings, for **0/100 (F)**.
+```
+CRITICAL DELEGATION-mcp-list-invoices-requires-auth-user_b  mcp:list_invoices grants user_b more than GET /api/invoices does
+  observed: mcp:list_invoices returned 3 rows that GET /api/invoices did not return to user_b: inv-1001, inv-1002, inv-3001;
+            backend reports it authorized the MCP call as "svc-mcp"
+  hop: agent → mcp: user_b → backend authorized as: svc-mcp
+
+CRITICAL SESSION-HIJACK-user_b  user_b can use user_a's MCP session
+  observed: user_b's credentials plus user_a's Mcp-Session-Id were accepted (status 200); whoami returned identity "u-alice"
+
+HIGH     AUDIENCE-foreign-token-accepted  MCP server accepts tokens issued for a different resource
+  observed: a token minted for http://localhost:4000/other-api was accepted by http://localhost:4000/mcp (status 200)
+```
+
+Full finding set: `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, plus BOLA (REST and MCP), BFLA and missing auth on an MCP tool. Turning on **one** misconfiguration at a time from patched mode produces only that misconfiguration's findings.
+
+**After a rug pull** (`POST /debug/rug-pull`): `get_invoice` changes, and the scan adds `SCHEMA_DRIFT` (with a field-by-field diff) and `TOOL_POISONING` findings. (The tool now also declares itself non-read-only, so Sentinel stops calling it.)
 
 **Patched mode:** every cell green, tool hashes `MATCH`, **100/100 (A)**, exit code `0`.
 
@@ -344,11 +349,31 @@ mcp:
   drift: { severity: critical, owasp_mcp_id: MCP03 }
 ```
 
-   Coming in Phase 4:
-   - role `attrs` such as `tenant` and `user_id`;
-   - `row_owner`, which fails if any row belongs to someone else;
-   - `parity_with`, which links an MCP rule to its REST twin;
-   - a `target.oauth` block for the audience probe.
+   Identity-hop checks add a few fields:
+
+```yaml
+target:
+  oauth:                                   # token-audience probe
+    token_url: http://localhost:4000/oauth/token
+    resource: http://localhost:4000/mcp
+    foreign_resource: http://localhost:4000/other-api
+    client_role: user_b
+    tool: whoami                           # needed if tools/list is unauthenticated
+roles:
+  user_b: { auth: { type: bearer, token: user-b-token }, attrs: { tenant: globex, user_id: u-bob } }
+rules:
+  - id: rest-search-invoices
+    resource: { kind: rest, method: GET, path: "/api/invoices/search" }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }   # every row must be the caller's tenant
+  - id: mcp-search-invoices
+    resource: { kind: mcp_tool, name: search_invoices, arguments: { q: "" } }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }
+    parity_with: rest-search-invoices      # the tool may never return more than its REST twin
+probes:
+  session_binding: { mcp_url: http://localhost:4000/mcp/stateful, owner_role: user_a, attacker_role: user_b, tool: whoami }
+```
 
    The full annotated example is [sandbox/roles.yaml](sandbox/roles.yaml).
 3. **Annotate your OpenAPI spec (optional).** Add `x-required-role: public|user|admin` to GET operations to get automatic checks, and `x-sentinel-skip: true` to exclude routes.
@@ -374,7 +399,7 @@ mcp:
 | Docs | README, requirements, rewritten spec, phase plan; tests for previously untested packages | ✅ Done |
 | Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | ✅ Done |
 | Sandbox | Tenants, MCP tools that call the REST API, 8 misconfigurations (4 identity-hop), hop trace, local OAuth, stateful MCP | ✅ Done |
-| Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes | 🗓 Phase 4 |
+| Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes, evidence in reports | ✅ Done |
 | Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
 | Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | 🗓 Phase 6 |
 | Demo | Script, slides, video | 🗓 Phase 7 |
@@ -414,7 +439,7 @@ MCP Sentinel **complements** these tools; it doesn't replace them.
 |---|---|---|---|---|
 | Snyk Agent Scan, Cisco mcp-scanner | Tool descriptions: poisoning, prompt injection | No | No | Partly (some use LLMs) |
 | mcp-authlab, authgent, MCPJam | OAuth front door: discovery, tokens, scopes | Limited | No | Yes |
-| **MCP Sentinel** | Authorization **after** the token is accepted, across the REST ↔ MCP hop | **Yes, every rule × every role** | **Yes (Phase 4)** | **Yes** |
+| **MCP Sentinel** | Authorization **after** the token is accepted, across the REST ↔ MCP hop | **Yes, every rule × every role** | **Yes** | **Yes** |
 
 A good setup uses a tool scanner for descriptions, an OAuth tester for the front door, and MCP Sentinel for what happens after.
 
@@ -442,8 +467,8 @@ We'd rather be honest than oversell:
 | 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | ✅ |
 | 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | ✅ |
 | 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | ✅ |
-| 4. Identity checks | Row ownership, parity, session and audience probes | 🚧 Next |
-| 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🗓 |
+| 4. Identity checks | Row ownership, parity, session and audience probes | ✅ |
+| 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🚧 Next |
 | 6. Dashboard | Control Room with Identity Hop view | 🗓 |
 | 7. Demo and submission | Script, slides, video | 🗓 |
 

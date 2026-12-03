@@ -129,7 +129,7 @@ mcp:
   hygiene: { destructive_tools_require_hint: true, flag_description_patterns: [...] }
 ```
 
-### 4.2 v2 additions (Phase 4)
+### 4.2 v2 additions (implemented in Phase 4)
 
 ```yaml
 target:
@@ -138,6 +138,7 @@ target:
     resource: http://localhost:4000/mcp
     foreign_resource: http://localhost:4000/other-api
     client_role: user_b                   # identity used to mint tokens
+    tool: whoami                          # call this tool with each token (servers with open tools/list)
 
 roles:
   user_a: { auth: { type: bearer, token: user-a-token }, attrs: { tenant: acme,   user_id: u-alice } }
@@ -145,18 +146,18 @@ roles:
 
 rules:
   - id: rest-search-invoices
-    resource: { kind: rest, method: GET, path: "/api/invoices/search", query: { q: "" } }
+    resource: { kind: rest, method: GET, path: "/api/invoices/search" }
     expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
-    row_owner: { field: tenant_id, equals_role_attr: tenant }    # every returned row must match the caller
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }    # every returned row must match the caller
 
   - id: mcp-search-invoices
     resource: { kind: mcp_tool, name: search_invoices, arguments: { q: "" } }
     expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
-    row_owner: { field: tenant_id, equals_role_attr: tenant }
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }
     parity_with: rest-search-invoices                            # MCP must not grant more than REST
 
 probes:
-  session_binding: { enabled: true, owner_role: user_a, attacker_role: user_b, tool: whoami }
+  session_binding: { mcp_url: http://localhost:4000/mcp/stateful, owner_role: user_a, attacker_role: user_b, tool: whoami }
 ```
 
 **Validation:** `equals_role_attr` must exist on every role that is expected to `allow` (roles without the attr, e.g. admin, are exempt via `row_owner.exempt_roles`); `parity_with` must point to an existing `rest` rule; the probe roles must exist.

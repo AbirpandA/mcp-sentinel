@@ -12,8 +12,8 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | 1. Docs and test baseline | README, requirements, spec, plan; tests for untested packages | ✅ Done |
 | 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | ✅ Done |
 | 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | ✅ Done |
-| 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | 🚧 Next |
-| 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🗓 |
+| 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | ✅ Done |
+| 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🚧 Next |
 | 6. Dashboard | Control Room with live matrix and Identity Hop view | 🗓 |
 | 7. Demo and submission | Script, slides, dry runs, video | 🗓 |
 
@@ -89,17 +89,17 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] Each item lands with its smoke assertion; update `openapi.yaml` and `sandbox/README.md`.
 - **Exit met:** `npm run smoke` green with 78 checks covering all 8 toggles in both modes; every by-hand command in `sandbox/README.md` verified in zsh. Engine demo: vulnerable 20/100 (MCP `get_invoice` now inherits BOLA), rug pull 0/100, patched 100/100. #5–#8 are not detected yet: they return normal 200s, which is what Phase 4 fixes.
 
-## Phase 4 — Identity checks (the differentiator)
+## Phase 4 — Identity checks (the differentiator) ✅
 
 **Goal:** the engine deterministically detects identity loss at the hop. Needs Phase 3 and Phase 2's streaming. Algorithms: [SPEC §6](SPEC.md#6-check-algorithms).
 
-- [ ] Policy schema (`internal/policy`): role `attrs`, `row_owner`, `parity_with`, `target.oauth`, `probes`. Validation tests first.
-- [ ] Row ownership → `CROSS_TENANT_LEAK` (`internal/matrix`).
-- [ ] REST ↔ MCP parity → `DELEGATION_BYPASS` (planner link validation + post-run pass).
-- [ ] Session-binding probe → `SESSION_HIJACK` (`internal/probes/session.go`).
-- [ ] Audience + RFC 9728 probe → `TOKEN_AUDIENCE` (`internal/probes/audience.go`).
-- [ ] `finding.evidence` (foreign rows, hop identities); remediation snippets for the new categories; extend `sandbox/roles.yaml`.
-- **Exit:** vulnerable sandbox → `DELEGATION_BYPASS`, `CROSS_TENANT_LEAK`, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, BOLA, BFLA, missing auth and drift findings; patched → 100/100, exit 0.
+- [x] Policy schema (`internal/policy`): role `attrs`, `row_owner`, `parity_with`, `target.oauth`, `probes`. Validation tests first.
+- [x] Row ownership → `CROSS_TENANT_LEAK` (`internal/matrix`).
+- [x] REST ↔ MCP parity → `DELEGATION_BYPASS` (link validation at policy load + post-run pass comparing observations).
+- [x] Session-binding probe → `SESSION_HIJACK` (`internal/probes/session.go`).
+- [x] Audience + RFC 9728 probe → `TOKEN_AUDIENCE` (`internal/probes/audience.go`).
+- [x] `finding.evidence` (foreign rows, hop identities); remediation snippets for the new categories; evidence in the Markdown report and `--details`; extend `sandbox/roles.yaml`.
+- **Exit met:** vulnerable sandbox → 20 findings incl. `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, BOLA, BFLA, missing auth; drift after rug pull; REST list row green while its MCP twin is red; each misconfiguration detected in isolation from patched mode; patched → 100/100, exit 0. New package `internal/probes` (84% coverage).
 
 ## Phase 5 — Real-world proof (time-boxed: 2-hour spike first)
 

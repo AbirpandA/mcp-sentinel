@@ -77,7 +77,7 @@ Wrapping tools call the REST API over HTTP and return the backend's status plus 
 
 All except #4 are on in vulnerable mode. The rug pull starts **off** in both modes so the engine can pin a clean baseline first; you trigger it live.
 
-**Which ones the engine catches today:** #1–#4. #5–#8 return "normal" responses (200, or a valid-looking session or token), so status-code rules pass. Row ownership, REST↔MCP parity and the session and audience probes (Phase 4) are what catch them.
+**How the engine catches them:** #1–#3 by the role matrix, #4 by SHA-256 pinning and poisoning checks. #5–#8 return "normal" responses (200, or a valid-looking session or token), so status-code rules alone would pass them; they're caught by REST↔MCP parity and row ownership (#5), row ownership (#6), the session-binding probe (#7) and the token-audience probe (#8). Each is detected on its own when switched on from patched mode.
 
 ### Choosing the state at boot
 
@@ -145,14 +145,15 @@ curl -s -XPOST localhost:4000/debug/rug-pull
 ## Files the engine reads
 
 - **[openapi.yaml](openapi.yaml)**: OpenAPI 3.1 description of the REST surface. `x-required-role` gives the intended access level of each operation.
-- **[roles.yaml](roles.yaml)**: the test policy. It defines the four roles with their tokens and lists rules that each give an `expect` verdict (`allow` = 2xx; `deny` = 401/403/404) per role, plus optional `forbidden_fields`, `severity`, `owasp_mcp_id`, a remediation hint and `unsafe`. The `mcp:` block configures SHA-256 tool pinning, the allowed tool list, drift severity and description-hygiene patterns.
+- **[roles.yaml](roles.yaml)**: the test policy. It defines the four roles with their tokens and `attrs` (tenant, user id), and lists rules that each give an `expect` verdict (`allow` = 2xx; `deny` = 401/403/404) per role, plus optional `forbidden_fields`, `row_owner`, `parity_with`, `severity`, `owasp_mcp_id`, a remediation hint and `unsafe`. `target.oauth` and `probes.session_binding` configure the audience and session probes. The `mcp:` block configures SHA-256 tool pinning, the allowed tool list, drift severity and description-hygiene patterns.
 
-Current engine results (Phase 3; identity checks arrive in Phase 4):
+Current engine results:
 
-| Scenario | Score |
+| Scenario | Result |
 | --- | --- |
-| Vulnerable | 20/100 (F): BOLA (REST + MCP `get_invoice`), BFLA, missing auth |
-| After rug pull | 0/100 (F): adds `SCHEMA_DRIFT` and `TOOL_POISONING`; `get_invoice` is no longer called because it now declares itself non-read-only |
+| Vulnerable | 0/100 (F), 20 findings: `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, BOLA (REST + MCP `get_invoice`), BFLA, missing auth |
+| After rug pull | adds `SCHEMA_DRIFT` and `TOOL_POISONING`; `get_invoice` is no longer called because it now declares itself non-read-only |
+| One misconfiguration on, rest patched | only that misconfiguration's findings |
 | Patched | 100/100 (A) |
 
 ## Demo script (3 minutes)

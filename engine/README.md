@@ -89,8 +89,18 @@ internal/store/       SQLite persistence
 
 Serves `POST/GET /api/scans`, `GET /api/scans/{id}`, `GET /api/scans/{id}/stream` (SSE), `GET /api/scans/{id}/report.md`, `GET /api/tools` and allowlisted `/api/demo/*` sandbox controls on `127.0.0.1:8080`. It accepts the same scan flags as `run`, plus `--addr` (loopback only), `--db`, `--sandbox-url` and `--origin`. Contract: [docs/SPEC.md §5](../docs/SPEC.md#5-engine-api-contract-audit-serve-implemented-in-phase-2).
 
+## Identity-hop checks
+
+- **Row ownership** (`row_owner` on a rule): every row returned to a non-exempt allowed role must carry that role's attribute (e.g. `tenant_id` = `attrs.tenant`), at any depth. Otherwise `CROSS_TENANT_LEAK` (critical, MCP10) with the foreign row ids, even on 200.
+- **REST ↔ MCP parity** (`parity_with` on an MCP rule): after the matrix, the tool is compared with its REST twin per role. REST denied but MCP allowed, or MCP returned row ids REST didn't, is `DELEGATION_BYPASS` (critical, MCP01).
+- **Session binding** (`probes.session_binding`, `internal/probes/session.go`): open a stateful session as the owner, replay its `Mcp-Session-Id` as the attacker. Being served is `SESSION_HIJACK` (critical, MCP07).
+- **Token audience** (`target.oauth`, `internal/probes/audience.go`): RFC 9728 metadata must name the resource and an authorization server; a token minted for the MCP resource must work (control); one minted for `foreign_resource` must be rejected. Otherwise `TOKEN_AUDIENCE` (high/medium, MCP01).
+
+Findings carry `evidence` (foreign row ids, identity hop chain) that the Markdown report and `--details` print. Hop identities come from the target's own `X-Effective-Principal` / `effective_principal` reporting and are display-only: no verdict depends on them.
+
 ## Roadmap
 
-- **Phase 4:** row ownership (`CROSS_TENANT_LEAK`), REST ↔ MCP parity (`DELEGATION_BYPASS`), session-binding and audience probes.
+- **Phase 5:** catch CVE-2026-52869 in the unmodified official Python SDK (1.27.1 red, 1.27.2 green).
+- **Phase 6:** the dashboard.
 
 See [docs/PLAN.md](../docs/PLAN.md) for details and status.
