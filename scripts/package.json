@@ -1,0 +1,8 @@
+{
+  "name": "mcp-sentinel-scripts",
+  "private": true,
+  "description": "Demo tooling: records the backup demo video by driving the real dashboard.",
+  "type": "module",
+  "scripts": { "record": "node record-demo.mjs" },
+  "devDependencies": { "playwright-core": "1.55.0" }
+}

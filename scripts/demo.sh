@@ -2,7 +2,7 @@
 # MCP Sentinel demo helper. Everything runs on localhost, offline.
 #
 #   scripts/demo.sh start   build if needed, start sandbox :4000, engine :8080, dashboard :3000
-#   scripts/demo.sh check   dry-run every demo beat against the running services, then reset
+#   scripts/demo.sh check   dry-run every demo beat, then reset the sandbox and the engine's history
 #   scripts/demo.sh stop    stop everything started by `start`
 #
 # Run `check` before going on stage. It leaves the sandbox in vulnerable mode
@@ -21,29 +21,56 @@ up()   { curl -s -o /dev/null --max-time 2 "$1"; }
 wait_for() { for _ in $(seq 1 100); do up "$1" && return 0; sleep 0.2; done; return 1; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
+# launch NAME PORT DIR CMD...: start CMD in DIR in the background, recording
+# the server's own pid. `cd; cmd &` (not `cd && cmd &`) so $! is the server,
+# not a wrapper subshell. Refuses to start if PORT is still taken, so a stale
+# server can never answer the readiness check.
+launch() {
+  local name=$1 port=$2 dir=$3; shift 3
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "port $port is already in use; run: scripts/demo.sh stop" >&2; return 1
+  fi
+  ( cd "$dir"; nohup "$@" >"$RUN/$name.log" 2>&1 & echo $! >"$RUN/$name.pid" )
+}
+
+# halt NAME: stop the recorded pid and wait until it has exited.
+halt() {
+  local f="$RUN/$1.pid" pid
+  [ -f "$f" ] || return 0
+  pid=$(cat "$f"); rm -f "$f"
+  kill "$pid" 2>/dev/null || return 0
+  for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || { echo "stopped $1"; return 0; }; sleep 0.1; done
+  kill -9 "$pid" 2>/dev/null; echo "stopped $1 (forced)"
+}
+
+start_engine() {
+  rm -f "$RUN"/demo.db*                 # fresh baseline and history
+  launch engine 8080 "$ROOT/engine" ./bin/audit serve --policy ../sandbox/roles.yaml --db "$RUN/demo.db" \
+      --sandbox-url http://localhost:4000 || return 1
+  wait_for "$API/api/health" || { echo "engine didn't start; see $RUN/engine.log"; return 1; }
+}
+
 start() {
   need go; need node; need npm; need curl; need python3
   echo "Building..."
   (cd "$ROOT/engine" && go build -o bin/audit ./cmd/audit) || exit 1
   [ -f "$ROOT/sandbox/dist/index.js" ] || (cd "$ROOT/sandbox" && npm run build >/dev/null) || exit 1
   [ -d "$ROOT/dashboard/.next" ] || (cd "$ROOT/dashboard" && npm run build >/dev/null) || exit 1
-  rm -f "$RUN"/demo.db*                 # fresh baseline and history for each demo
   echo "Starting..."
-  (cd "$ROOT/sandbox" && nohup node dist/index.js >"$RUN/sandbox.log" 2>&1 & echo $! >"$RUN/sandbox.pid")
+  launch sandbox 4000 "$ROOT/sandbox" node dist/index.js || exit 1
   wait_for http://localhost:4000/health || { echo "sandbox didn't start; see $RUN/sandbox.log"; exit 1; }
-  (cd "$ROOT/engine" && nohup ./bin/audit serve --policy ../sandbox/roles.yaml --db "$RUN/demo.db" \
-      --sandbox-url http://localhost:4000 >"$RUN/engine.log" 2>&1 & echo $! >"$RUN/engine.pid")
-  wait_for "$API/api/health" || { echo "engine didn't start; see $RUN/engine.log"; exit 1; }
-  (cd "$ROOT/dashboard" && nohup npx next start -p 3000 >"$RUN/dashboard.log" 2>&1 & echo $! >"$RUN/dashboard.pid")
+  start_engine || exit 1
+  launch dashboard 3000 "$ROOT/dashboard" ./node_modules/.bin/next start -p 3000 || exit 1
   wait_for http://localhost:3000 || { echo "dashboard didn't start; see $RUN/dashboard.log"; exit 1; }
   echo "Ready: dashboard http://localhost:3000  engine $API  sandbox http://localhost:4000"
 }
 
 stop() {
-  for s in dashboard engine sandbox; do
-    if [ -f "$RUN/$s.pid" ]; then kill "$(cat "$RUN/$s.pid")" 2>/dev/null && echo "stopped $s"; rm -f "$RUN/$s.pid"; fi
+  for s in dashboard engine sandbox; do halt "$s"; done
+  for port in 3000 8080 4000; do
+    lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1 && echo "note: port $port is still in use by a process this script didn't start"
   done
-  pkill -f "next start -p 3000" 2>/dev/null || true
+  return 0
 }
 
 # Run one scan through the API and print the saved result as JSON.
@@ -95,6 +122,13 @@ check() {
 
   echo "Reset for the live demo"
   [ "$(demo vulnerable)" = 200 ] && [ "$(demo restore)" = 200 ] && ok "sandbox back in vulnerable mode" || bad "reset failed"
+  # Don't leave the preflight's scans in the live demo's history or baseline.
+  halt engine >/dev/null
+  if start_engine && [ "$(curl -s "$API/api/scans" | json 'len(d)')" = 0 ]; then
+    ok "engine restarted with a fresh database (empty history)"
+  else
+    bad "engine restart failed or history not empty; see $RUN/engine.log"
+  fi
 
   echo; echo "$pass passed, $fail failed"
   [ $fail -eq 0 ]
