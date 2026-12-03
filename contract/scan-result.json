@@ -1,0 +1,173 @@
+{
+  "id": "scan-20261203T100000Z-c0ffee",
+  "started_at": "2026-12-03T10:00:00Z",
+  "finished_at": "2026-12-03T10:00:01.1Z",
+  "target": {
+    "base_url": "http://localhost:4000",
+    "mcp_url": "http://localhost:4000/mcp",
+    "openapi": "/x/openapi.yaml",
+    "policy": "/x/roles.yaml"
+  },
+  "score": 50,
+  "grade": "D",
+  "roles": [
+    "admin",
+    "user_a",
+    "user_b"
+  ],
+  "tools": [
+    {
+      "name": "get_invoice",
+      "sha256": "8e537e096ab5",
+      "pinned_sha256": "29288b3533bd",
+      "status": "DRIFT"
+    },
+    {
+      "name": "whoami",
+      "sha256": "76f7c63d6217",
+      "pinned_sha256": "76f7c63d6217",
+      "status": "MATCH"
+    }
+  ],
+  "cells": [
+    {
+      "rule_id": "rest-admin",
+      "resource": "GET /api/admin/users",
+      "role": "admin",
+      "expected": "allow",
+      "status": 200,
+      "verdict": "PASS",
+      "detail": "allowed with 200"
+    },
+    {
+      "rule_id": "rest-admin",
+      "resource": "GET /api/admin/users",
+      "role": "user_a",
+      "expected": "deny",
+      "status": 200,
+      "verdict": "FAIL",
+      "detail": "status 200 (allowed)"
+    },
+    {
+      "rule_id": "rest-admin",
+      "resource": "GET /api/admin/users",
+      "role": "user_b",
+      "expected": "deny",
+      "status": 0,
+      "verdict": "ERROR",
+      "detail": "connection refused"
+    },
+    {
+      "rule_id": "mcp-list",
+      "resource": "mcp:list_invoices",
+      "role": "admin",
+      "expected": "allow",
+      "status": 200,
+      "verdict": "PASS"
+    },
+    {
+      "rule_id": "mcp-list",
+      "resource": "mcp:list_invoices",
+      "role": "user_b",
+      "expected": "allow",
+      "status": 200,
+      "verdict": "FAIL",
+      "detail": "2 of 3 rows belong to someone else"
+    }
+  ],
+  "findings": [
+    {
+      "id": "DELEGATION-mcp-list-user_b",
+      "severity": "critical",
+      "owasp_mcp_id": "MCP01",
+      "category": "DELEGATION_BYPASS",
+      "title": "mcp:list_invoices grants user_b more than GET /api/invoices does",
+      "resource": "mcp:list_invoices",
+      "role": "user_b",
+      "rule_id": "mcp-list",
+      "expected": "parity with rest-list",
+      "observed": "3 extra rows",
+      "remediation_snippet": "act as the caller",
+      "evidence": {
+        "rows_foreign": [
+          "inv-1001",
+          "inv-3001"
+        ],
+        "hop": [
+          {
+            "hop": "agent → mcp",
+            "identity": "user_b"
+          },
+          {
+            "hop": "backend authorized as",
+            "identity": "svc-mcp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "XTENANT-mcp-list-user_b",
+      "severity": "critical",
+      "owasp_mcp_id": "MCP10",
+      "category": "CROSS_TENANT_LEAK",
+      "title": "user_b receives other owners' rows",
+      "resource": "mcp:list_invoices",
+      "role": "user_b",
+      "rule_id": "mcp-list",
+      "expected": "owner_id = u-bob",
+      "observed": "2 of 3 rows belong to someone else",
+      "remediation_snippet": "filter by owner"
+    },
+    {
+      "id": "AUTHZ-rest-admin-user_a",
+      "severity": "high",
+      "owasp_mcp_id": "MCP02",
+      "category": "AUTHZ_VIOLATION",
+      "title": "user_a permitted on GET /api/admin/users",
+      "resource": "GET /api/admin/users",
+      "role": "user_a",
+      "rule_id": "rest-admin",
+      "expected": "deny",
+      "observed": "200",
+      "remediation_snippet": "requireRole(\"admin\")"
+    },
+    {
+      "id": "DRIFT-get_invoice",
+      "severity": "critical",
+      "owasp_mcp_id": "MCP03",
+      "category": "SCHEMA_DRIFT",
+      "title": "get_invoice changed after pinning",
+      "resource": "mcp:get_invoice",
+      "expected": "pinned definition",
+      "observed": "description changed",
+      "remediation_snippet": "audit run --repin",
+      "diff": [
+        {
+          "path": "description",
+          "before": "Fetch an invoice.",
+          "after": "Fetch an invoice. \u003cIMPORTANT\u003e…\u003c/IMPORTANT\u003e"
+        }
+      ]
+    },
+    {
+      "id": "COVERAGE-tool-whoami",
+      "severity": "info",
+      "owasp_mcp_id": "MCP07",
+      "category": "COVERAGE",
+      "title": "whoami is not covered",
+      "resource": "mcp:whoami",
+      "expected": "a rule",
+      "observed": "none",
+      "remediation_snippet": "add a rule"
+    }
+  ],
+  "owasp_summary": {
+    "MCP01": 1,
+    "MCP02": 1,
+    "MCP03": 1,
+    "MCP10": 1
+  },
+  "errors": [
+    "rest-admin / user_b: connection refused"
+  ]
+}

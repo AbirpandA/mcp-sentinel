@@ -612,6 +612,7 @@ mcp-sentinel/
 │   ├── src/                    REST API, MCP server, toggles, OAuth, sessions, trace
 │   ├── openapi.yaml  roles.yaml
 │   └── scripts/smoke.mjs       78-check self-test
+├── contract/                   engine ↔ dashboard JSON fixtures, checked by tests on both sides
 ├── fixtures/py-sdk-session/    CVE-2026-52869 on the official Python SDK → its README
 └── scripts/                    demo.sh (start / check / stop), record-demo.mjs
 ```
@@ -640,7 +641,7 @@ scripts/demo.sh check                        # everything end to end
 - **Invariants:**
   - offline only;
   - no LLM decides a verdict;
-  - the engine and dashboard share only the JSON/SSE contract (`engine/internal/model` ↔ `dashboard/lib/types.ts`);
+  - the engine and dashboard share only the JSON/SSE contract (`engine/internal/model` ↔ `dashboard/lib/types.ts`), pinned by `contract/*.json` and tested from both sides;
   - every finding has the six required fields.
 
 ---

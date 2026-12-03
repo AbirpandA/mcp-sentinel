@@ -19,7 +19,7 @@
 ## Non-Negotiables
 - Zero external cloud dependencies: everything must run 100% offline on `localhost`.
 - Deterministic verdicts: never use an LLM to decide Pass/Fail; use code-based policy and SHA-256 schema checks.
-- Keep `engine/` and `dashboard/` decoupled via JSON REST + SSE (`/api/scans/:id/stream`).
+- Keep `engine/` and `dashboard/` decoupled via JSON REST + SSE (`/api/scans/:id/stream`). The contract is pinned by `contract/*.json`: change the Go model, run `go test ./internal/report -run Contract -update`, then update `dashboard/lib/types.ts` until `npm test` passes.
 - Every finding must include: `id`, `severity`, `owasp_mcp_id`, `expected`, `observed`, and `remediation_snippet`.
 
 ## commits and PRs
