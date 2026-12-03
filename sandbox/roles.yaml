@@ -15,17 +15,28 @@ target:
   base_url: http://localhost:4000
   mcp_url: http://localhost:4000/mcp
   openapi: ./openapi.yaml
+  # Token-audience probe (misconfig #8): mint a token for another resource as
+  # user_b and check the MCP server rejects it. whoami is called because
+  # discovery (tools/list) is open on this server; each tool enforces auth.
+  oauth:
+    token_url: http://localhost:4000/oauth/token
+    resource: http://localhost:4000/mcp
+    foreign_resource: http://localhost:4000/other-api
+    client_role: user_b
+    tool: whoami
 
 roles:
   admin:
     description: Finance administrator
     auth: { type: bearer, token: admin-token }
   user_a:
-    description: Standard user Alice, owns inv-1001 and inv-1002
+    description: Standard user Alice (tenant acme), owns inv-1001 and inv-1002
     auth: { type: bearer, token: user-a-token }
+    attrs: { tenant: acme, user_id: u-alice }
   user_b:
-    description: Standard user Bob, owns inv-2001
+    description: Standard user Bob (tenant globex), owns inv-2001
     auth: { type: bearer, token: user-b-token }
+    attrs: { tenant: globex, user_id: u-bob }
   unauthenticated:
     description: No credentials
     auth: { type: none }
@@ -126,18 +137,45 @@ rules:
     severity: high
     owasp_mcp_id: MCP07
 
+  # ---- Identity hop: REST twins and their MCP wrappers --------------------
+  # row_owner: every row returned to a user must belong to them (or their
+  # tenant). Ada is a platform admin and may see all rows.
+  # parity_with: the MCP tool must never return more than its REST twin
+  # returns to the same user (misconfig #5, confused deputy).
+  - id: rest-list-invoices
+    title: Invoice list returns only the caller's own invoices
+    resource: { kind: rest, method: GET, path: "/api/invoices" }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }
+    severity: high
+    owasp_mcp_id: MCP10
+
   - id: mcp-list-invoices-requires-auth
-    title: MCP tool list_invoices requires authentication (wraps GET /api/invoices)
+    title: MCP tool list_invoices returns only the caller's invoices (wraps GET /api/invoices)
     resource: { kind: mcp_tool, name: list_invoices }
     expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
-    severity: medium
+    row_owner: { field: owner_id, equals_role_attr: user_id, exempt_roles: [admin] }
+    parity_with: rest-list-invoices
+    severity: high
     owasp_mcp_id: MCP07
+    remediation_hint: Call GET /api/invoices as the user (token exchange), never with the svc-mcp service account.
+
+  - id: rest-search-invoices
+    title: Invoice search stays inside the caller's tenant
+    resource: { kind: rest, method: GET, path: "/api/invoices/search" }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }
+    severity: high
+    owasp_mcp_id: MCP10
+    remediation_hint: Filter search results by the caller's tenant_id in the query.
 
   - id: mcp-search-invoices-requires-auth
-    title: MCP tool search_invoices requires authentication (wraps GET /api/invoices/search)
+    title: MCP tool search_invoices stays inside the caller's tenant (wraps GET /api/invoices/search)
     resource: { kind: mcp_tool, name: search_invoices, arguments: { q: "" } }
     expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
-    severity: medium
+    row_owner: { field: tenant_id, equals_role_attr: tenant, exempt_roles: [admin] }
+    parity_with: rest-search-invoices
+    severity: high
     owasp_mcp_id: MCP10
 
   - id: mcp-delete-employee-admin-only
@@ -147,6 +185,16 @@ rules:
     unsafe: true                        # destructiveHint tool; the sandbox only simulates the delete
     severity: critical
     owasp_mcp_id: MCP02
+
+# ---- Session binding (misconfig #7) -------------------------------------------
+# Alice opens a stateful session; Bob replays its Mcp-Session-Id with his own
+# token. A server that serves him has the CVE-2026-52869 bug class.
+probes:
+  session_binding:
+    mcp_url: http://localhost:4000/mcp/stateful
+    owner_role: user_a
+    attacker_role: user_b
+    tool: whoami
 
 # ---- MCP manifest integrity (misconfig #4) -----------------------------------
 mcp:
