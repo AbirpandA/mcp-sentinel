@@ -1,0 +1,149 @@
+# MCP Sentinel — Execution Plan
+
+Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has a goal, test-first work items, the files involved and exit criteria. Update the checkboxes and the status table as work lands.
+
+- **What and why:** [README](../README.md) · **Requirements:** [REQUIREMENTS.md](REQUIREMENTS.md) · **Design and contracts:** [SPEC.md](SPEC.md)
+
+## Status
+
+| Phase | Goal | Status |
+|---|---|---|
+| 0. Foundations | v1 sandbox + CLI engine | ✅ Done |
+| 1. Docs and test baseline | README, requirements, spec, plan; tests for untested packages | 🚧 In progress |
+| 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | 🗓 |
+| 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | 🗓 |
+| 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | 🗓 |
+| 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🗓 |
+| 6. Dashboard | Control Room with live matrix and Identity Hop view | 🗓 |
+| 7. Demo and submission | Script, slides, dry runs, video | 🗓 |
+
+**Dependencies:** 1 → (2 ∥ 3) → 4 → 6 → 7. Phase 5 can start any time after Phase 4's session probe.
+
+---
+
+## Working rules (every phase)
+
+**Test-driven loop for each work item:**
+1. Write a failing test.
+2. Write the minimum code to pass it.
+3. Refactor, then run the module commands.
+4. Make **one atomic commit containing both test and code**. No red-only commits, no later "fix" commits, no co-author trailers.
+
+| Module | Test style | Commands |
+|---|---|---|
+| Engine | Go table tests with `httptest` fakes (pattern: `engine/internal/matrix/runner_test.go`), golden files, temp SQLite | `cd engine && go test -race ./... && go build ./...` |
+| Sandbox | Vulnerable-vs-patched assertions in `scripts/smoke.mjs` | `cd sandbox && npm run build && npm run smoke` |
+| Dashboard | Vitest + Testing Library for logic (SSE reducer, score helpers, hop model) | `cd dashboard && npm run typecheck && npm run build` |
+
+**Characterize before changing:** untested packages get tests that pin their current behaviour before they're edited.
+
+**Invariants:** offline only · no LLM in verdicts · engine ↔ dashboard only via JSON REST + SSE · every finding has `id, severity, owasp_mcp_id, expected, observed, remediation_snippet`.
+
+---
+
+## Phase 0 — Foundations ✅
+
+- [x] Sandbox: Express REST + MCP server on 127.0.0.1:4000, 4 toggles (`mcpMissingAuth`, `bolaInvoice`, `bflaAdmin`, `rugPull`), `/debug` controls, `openapi.yaml`, `roles.yaml`, smoke test.
+- [x] Engine: `audit run` CLI; policy + OpenAPI loading; auto rules; SHA-256 pinning, drift diff; poisoning and hygiene; concurrent rate-limited role matrix with structural leak detection; score, OWASP summary, tables, JSON; SQLite; exit codes.
+- **Exit met:** vulnerable scan 30/100 F (9 findings), rug pull 0/100 F, patched 100/100 A.
+
+## Phase 1 — Docs and test baseline 🚧
+
+**Goal:** anyone can understand the problem, the product and the plan from the repo alone, and untested code gets a safety net before v2 changes it.
+
+- [x] Root `README.md` (problem, product, how it works, real results, usage, status, limitations, team).
+- [x] `docs/REQUIREMENTS.md` (requirement IDs with acceptance criteria, tech stack, file → logic map).
+- [x] `docs/SPEC.md` rewritten for v2 (architecture, contracts, policy v2, check algorithms, sandbox design, demo).
+- [x] `docs/PLAN.md` (this file).
+- [ ] Pointer notes in `sandbox/README.md` and `engine/README.md`; `Claude.md` repo map lists the new docs.
+- [ ] Characterization tests (no behaviour change), one commit each:
+  - [ ] `report`: `Print` table output and `SortFindings`.
+  - [ ] `remediate`: every snippet function returns non-empty, category-specific text.
+  - [ ] `planner`: `Build` explicit rules, auto rules, `x-sentinel-skip`, unsafe REST gating, coverage notes.
+  - [ ] `store`: `SaveScan` round trip, `Baselines` / `ReplaceBaselines`, `CountScans` on a temp DB.
+- **Exit:** docs render on GitHub; README quick start works verbatim; planner/store/report/remediate coverage > 0; everything green.
+
+## Phase 2 — Engine platform
+
+**Goal:** the engine runs as a local service that the dashboard and CI can drive. Independent of Phase 3.
+
+- [ ] **Per-rule streaming** (`internal/matrix/runner.go` `Run`). Test: a fast rule's cells are emitted before a slow rule's fake server responds.
+- [ ] **MCP unsafe gating** (`internal/planner`). Test: tools with `destructiveHint:true` or `readOnlyHint:false` are skipped (info note, no call made) unless the rule has `unsafe: true`.
+- [ ] **Markdown report** (`internal/report/markdown.go`). Golden-file test `testdata/report.golden.md`.
+- [ ] **Store additions** (`internal/store`): `ListScans`, `GetScan`, `events` table for SSE replay. Round-trip tests.
+- [ ] **`audit serve`** (`internal/api/`, `cmd/audit/main.go`): endpoints and SSE per [SPEC §5](SPEC.md#5-engine-api-contract-audit-serve-phase-2); allowlisted `/api/demo/*` proxy; CORS for `:3000` only; `409` while a scan runs; bind 127.0.0.1. `httptest` test for each endpoint.
+- **Exit:** `curl -N localhost:8080/api/scans/<id>/stream` shows cells arriving incrementally; all handler tests green.
+
+## Phase 3 — Sandbox v2
+
+**Goal:** the sandbox behaves like a real MCP wrapper over a multi-tenant API, so identity can actually be lost at the hop. Design: [SPEC §7](SPEC.md#7-sandbox-design-sandbox).
+
+- [ ] Tenants (`src/data.ts`): `acme` (Ada, Alice), `globex` (Bob); `tenant_id` on users and invoices.
+- [ ] `src/backend-client.ts`: MCP tools call `/api/*` over HTTP, forwarding the caller's token; backend sets `X-Effective-Principal`.
+- [ ] `confusedDeputy` toggle (service token instead of caller token).
+- [ ] `GET /api/invoices/search` + `search_invoices` tool + `crossTenantSearch` toggle.
+- [ ] Stateful `/mcp` mode + `sessionUnbound` toggle.
+- [ ] `src/oauth.ts`: local HS256 issuer, protected-resource metadata, `audienceUnchecked` toggle.
+- [ ] `/debug/trace` ring buffer (display only).
+- [ ] Each item lands with its smoke assertion; update `openapi.yaml` and `sandbox/README.md`.
+- **Exit:** `npm run smoke` green for all 8 toggles in both modes.
+
+## Phase 4 — Identity checks (the differentiator)
+
+**Goal:** the engine deterministically detects identity loss at the hop. Needs Phase 3 and Phase 2's streaming. Algorithms: [SPEC §6](SPEC.md#6-check-algorithms).
+
+- [ ] Policy schema (`internal/policy`): role `attrs`, `row_owner`, `parity_with`, `target.oauth`, `probes`. Validation tests first.
+- [ ] Row ownership → `CROSS_TENANT_LEAK` (`internal/matrix`).
+- [ ] REST ↔ MCP parity → `DELEGATION_BYPASS` (planner link validation + post-run pass).
+- [ ] Session-binding probe → `SESSION_HIJACK` (`internal/probes/session.go`).
+- [ ] Audience + RFC 9728 probe → `TOKEN_AUDIENCE` (`internal/probes/audience.go`).
+- [ ] `finding.evidence` (foreign rows, hop identities); remediation snippets for the new categories; extend `sandbox/roles.yaml`.
+- **Exit:** vulnerable sandbox → `DELEGATION_BYPASS`, `CROSS_TENANT_LEAK`, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, BOLA, BFLA, missing auth and drift findings; patched → 100/100, exit 0.
+
+## Phase 5 — Real-world proof (time-boxed: 2-hour spike first)
+
+**Goal:** show Sentinel catches a real CVE in unmodified official code.
+
+- [ ] `fixtures/py-sdk-session/`: ~40-line FastMCP server, bearer auth, stateful Streamable HTTP; venvs for `mcp==1.27.1` and `mcp==1.27.2`; vendored wheels; `run.sh`; `policy.yaml`.
+- **Exit:** session probe red on 1.27.1, green on 1.27.2, with Wi-Fi off. If the spike fails: drop it, cite the CVE, keep the sandbox reproduction.
+
+## Phase 6 — Control Room dashboard
+
+**Goal:** the demo surface for running, watching, explaining and managing audits. Needs Phase 2 (and Phase 4 for the hop view). Design: [SPEC §9](SPEC.md#9-dashboard-control-room-phase-6).
+
+- [ ] Scaffold Next.js App Router + TypeScript + Tailwind (dark), Vitest; `lib/types.ts` mirrors `internal/model`.
+- [ ] `lib/stream.ts` pure SSE event reducer (tests first) → live matrix + score header + OWASP chips.
+- [ ] Finding drawer: expected vs observed, copy fix, drift diff viewer.
+- [ ] `lib/hop.ts` (tests first) → Identity Hop view.
+- [ ] Demo controls: Trigger rug pull, Apply fix & re-scan.
+- [ ] History page with score trend.
+- [ ] Report export: Markdown download, PDF via print CSS.
+- [ ] *(Optional)* Manifest page with re-pin; read-only policy viewer.
+- **Out of scope:** in-UI policy editing, dashboard login, task tracking.
+- **Exit:** scan → rug pull → fix → re-scan works in the browser offline; typecheck and build green.
+
+## Phase 7 — Demo and submission
+
+- [ ] 3-minute demo script ([SPEC §10](SPEC.md#10-demo-scenario-3-minutes)).
+- [ ] Slides: problem → incidents → live demo → real CVE → limitations.
+- [ ] Three full dry runs with network off; backup video.
+- [ ] README screenshots from real runs; demo video link; final polish.
+
+---
+
+## If time runs short
+
+**Cut in this order:** audience probe → PDF export → CVE fixture (keep the sandbox reproduction) → manifest page → rug-pull UI polish.
+
+**Never cut:** REST ↔ MCP parity, cross-tenant check, Identity Hop view, live matrix.
+
+## Final end-to-end verification
+
+1. `cd engine && go test -race ./... && go build ./...`
+2. `cd sandbox && npm run build && npm run smoke`
+3. `cd dashboard && npm run typecheck && npm run build`
+4. With Wi-Fi off:
+   - vulnerable scan → expected findings;
+   - patched → 100/100, exit 0;
+   - CVE fixture red/green;
+   - dashboard demo flow end to end.

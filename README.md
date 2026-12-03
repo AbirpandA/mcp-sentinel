@@ -218,7 +218,7 @@ POSTURE SCORE 30/100 (F)   MCP02×4  MCP07×5
 - **The real official Python SDK:** the session probe fails on `mcp==1.27.1` and passes on `mcp==1.27.2`, which shows it works on real code, not only our own sandbox.
 - **The dashboard** shows:
   - the matrix filling in live;
-  - the **Identity Hop view** (`Bob's agent → MCP server → Backend`, with the identity each hop saw, e.g. `bob` → `svc-admin`);
+  - the **Identity Hop view** (`Bob's agent → MCP server → Backend`, with the identity each hop saw, e.g. `u-bob` → `svc-mcp`);
   - side-by-side evidence for each finding;
   - one-click "Trigger rug pull" and "Apply fix & re-scan";
   - scan history with a score trend;
