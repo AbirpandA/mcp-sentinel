@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the v1 CLI engine and the demo sandbox work today. The identity-hop checks, the local API and the dashboard are in progress. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** the v1 CLI engine and the demo sandbox work today. The identity-hop checks, the local API and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -355,7 +355,7 @@ mcp:
 | Engine | Concurrent, rate-limited role matrix with structural leak detection | ✅ Done |
 | Engine | Scoring, OWASP summary, terminal tables, JSON output, SQLite history, CI exit codes | ✅ Done |
 | Sandbox | REST + MCP server, 4 misconfigurations, `/debug` controls, smoke test | ✅ Done |
-| Docs | README, requirements, rewritten spec, phase plan | 🚧 Phase 1 |
+| Docs | README, requirements, rewritten spec, phase plan; tests for previously untested packages | ✅ Done |
 | Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | 🗓 Phase 2 |
 | Sandbox | Tenants, MCP tools that call the REST API, 4 identity misconfigurations | 🗓 Phase 3 |
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes | 🗓 Phase 4 |
@@ -423,8 +423,8 @@ We'd rather be honest than oversell:
 | Phase | Goal | Status |
 |---|---|---|
 | 0. Foundations | v1 sandbox + CLI engine | ✅ |
-| 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | 🚧 |
-| 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | 🗓 |
+| 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | ✅ |
+| 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | 🚧 Next |
 | 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | 🗓 |
 | 4. Identity checks | Row ownership, parity, session and audience probes | 🗓 |
 | 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🗓 |

@@ -217,7 +217,7 @@ The JSON field names in `engine/internal/model/model.go` **are** the contract (`
 
 ### 5.3 SQLite schema
 
-`scans(id PK, started_at, finished_at, target JSON, score, grade, …)`, `findings(scan_id FK, …all Finding fields, diff JSON)`, `matrix_cells(scan_id FK, …Cell fields)`, `tool_baselines(target, name, sha256, canonical, pinned_at; PK target+name)`. Phase 2 adds `events(scan_id FK, seq, json)` for SSE replay.
+`scans(id PK, started_at, finished_at, base_url, mcp_url, policy_path, score, grade, result_json)` — `result_json` holds the full `ScanResult` including drift diffs, `findings(scan_id FK, …all Finding fields except diff)`, `matrix_cells(scan_id FK, rule_id, resource, role, expected, status_code, verdict, detail)`, `tool_baselines(target, tool_name, sha256, canonical_json, pinned_at; PK target+tool_name)`. Phase 2 adds `events(scan_id FK, seq, json)` for SSE replay.
 
 ---
 

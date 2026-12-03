@@ -48,7 +48,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | ID | Requirement | Acceptance criteria | Status |
 |---|---|---|---|
 | FR-POL-1 | Load a YAML policy (`roles.yaml`) with `target`, `roles`, `rules` and `mcp` sections | Valid file loads; unknown role in `expect`, missing params or bad severity fail with a clear error naming the rule | ✅ |
-| FR-POL-2 | Roles support `bearer` and `none` auth; role order defines matrix column order | Headers built per role; columns appear in file order | ✅ |
+| FR-POL-2 | Roles support `bearer` (inline `token` or `token_env`), custom `header` and `none` auth; role order defines matrix column order | Headers built per role; columns appear in file order | ✅ |
 | FR-POL-3 | Rules target `rest` (method + path + params) or `mcp_tool` (name + arguments) and give `allow`/`deny` per role | Both kinds execute; path params substituted from `params` | ✅ |
 | FR-POL-4 | Rules may declare `forbidden_fields`, `forbidden_fields_all_roles`, `severity`, `owasp_mcp_id`, `remediation_hint`, `unsafe` | Each field changes evaluation/output as documented | ✅ |
 | FR-POL-5 | Read an OpenAPI 3.x spec; generate `auto-*` rules for GET operations with `x-required-role` and examples; honour `x-sentinel-skip` | Auto rules appear in the matrix; skipped routes never called | ✅ |

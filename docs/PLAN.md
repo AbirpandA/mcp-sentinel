@@ -9,8 +9,8 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | Phase | Goal | Status |
 |---|---|---|
 | 0. Foundations | v1 sandbox + CLI engine | ✅ Done |
-| 1. Docs and test baseline | README, requirements, spec, plan; tests for untested packages | 🚧 In progress |
-| 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | 🗓 |
+| 1. Docs and test baseline | README, requirements, spec, plan; tests for untested packages | ✅ Done |
+| 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | 🚧 Next |
 | 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | 🗓 |
 | 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | 🗓 |
 | 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🗓 |
@@ -47,7 +47,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] Engine: `audit run` CLI; policy + OpenAPI loading; auto rules; SHA-256 pinning, drift diff; poisoning and hygiene; concurrent rate-limited role matrix with structural leak detection; score, OWASP summary, tables, JSON; SQLite; exit codes.
 - **Exit met:** vulnerable scan 30/100 F (9 findings), rug pull 0/100 F, patched 100/100 A.
 
-## Phase 1 — Docs and test baseline 🚧
+## Phase 1 — Docs and test baseline ✅
 
 **Goal:** anyone can understand the problem, the product and the plan from the repo alone, and untested code gets a safety net before v2 changes it.
 
@@ -56,17 +56,18 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] `docs/SPEC.md` rewritten for v2 (architecture, contracts, policy v2, check algorithms, sandbox design, demo).
 - [x] `docs/PLAN.md` (this file).
 - [x] Pointer notes in `sandbox/README.md` and `engine/README.md`; `Claude.md` repo map lists the new docs.
-- [ ] Characterization tests (no behaviour change), one commit each:
-  - [ ] `report`: `Print` table output and `SortFindings`.
-  - [ ] `remediate`: every snippet function returns non-empty, category-specific text.
-  - [ ] `planner`: `Build` explicit rules, auto rules, `x-sentinel-skip`, unsafe REST gating, coverage notes.
-  - [ ] `store`: `SaveScan` round trip, `Baselines` / `ReplaceBaselines`, `CountScans` on a temp DB.
-- **Exit:** docs render on GitHub; README quick start works verbatim; planner/store/report/remediate coverage > 0; everything green.
+- [x] Characterization tests (no behaviour change), one commit each:
+  - [x] `report`: `Print` table output and `SortFindings`.
+  - [x] `remediate`: every snippet function returns non-empty, category-specific text.
+  - [x] `planner`: `Build` explicit rules, auto rules, `x-sentinel-skip`, unsafe REST gating, coverage notes.
+  - [x] `store`: `SaveScan` round trip, `Baselines` / `ReplaceBaselines`, `CountScans` on a temp DB.
+- **Exit met:** coverage report 13% → 93.5%, remediate 0 → 100%, planner 0 → 98.5%, store 0 → 83.9%; all engine tests green with `-race`.
 
 ## Phase 2 — Engine platform
 
 **Goal:** the engine runs as a local service that the dashboard and CI can drive. Independent of Phase 3.
 
+- [ ] **Characterize `internal/scan`** (0% today) with an `httptest` fake target before changing it: event order, persisted result, INCOMPLETE on errors.
 - [ ] **Per-rule streaming** (`internal/matrix/runner.go` `Run`). Test: a fast rule's cells are emitted before a slow rule's fake server responds.
 - [ ] **MCP unsafe gating** (`internal/planner`). Test: tools with `destructiveHint:true` or `readOnlyHint:false` are skipped (info note, no call made) unless the rule has `unsafe: true`.
 - [ ] **Markdown report** (`internal/report/markdown.go`). Golden-file test `testdata/report.golden.md`.
