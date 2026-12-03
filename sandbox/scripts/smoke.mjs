@@ -28,7 +28,7 @@ function headers(role) {
 
 async function rest(method, path, role, body) {
   const res = await fetch(BASE + path, { method, headers: headers(role), body: body && JSON.stringify(body) });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: await res.json(), principal: res.headers.get("x-effective-principal") };
 }
 
 let rpcId = 0;
@@ -40,8 +40,8 @@ async function mcp(role, method, params) {
   });
   return (await res.json()).result;
 }
-const toolStatus = async (role, name, args = {}) =>
-  (await mcp(role, "tools/call", { name, arguments: args })).structuredContent.status;
+const callTool = async (role, name, args = {}) => (await mcp(role, "tools/call", { name, arguments: args })).structuredContent;
+const toolStatus = async (role, name, args = {}) => (await callTool(role, name, args)).status;
 const getInvoiceTool = async () => (await mcp("admin", "tools/list", {})).tools.find((t) => t.name === "get_invoice");
 
 async function waitForServer() {
@@ -66,7 +66,19 @@ try {
   check("admin list spans tenants", new Set((await rest("GET", "/api/invoices", "admin")).body.items.map((i) => i.tenant_id)).size, 2);
   check("bob's list is only his own", (await rest("GET", "/api/invoices", "user_b")).body.items.map((i) => i.id).join(","), "inv-2001");
 
+  console.log("\n== MCP wrapper calls the REST backend ==");
+  check("REST reports effective principal", (await rest("GET", "/api/me", "user_b")).principal, "u-bob");
+  check("REST effective principal anonymous", (await rest("GET", "/api/me", "unauthenticated")).principal, "anonymous");
+  const bobList = await callTool("user_b", "list_invoices");
+  check("list_invoices as bob: 200", bobList.status, 200);
+  check("list_invoices as bob: own rows", bobList.body?.items?.map((i) => i.id).join(","), "inv-2001");
+  check("list_invoices backend saw bob", bobList.effective_principal, "u-bob");
+  check("get_invoice backend saw alice", (await callTool("user_a", "get_invoice", { invoice_id: "inv-1001" })).effective_principal, "u-alice");
+  check("get_invoice anonymous rejected by wrapper", await toolStatus("unauthenticated", "get_invoice", { invoice_id: "inv-1001" }), 401);
+  check("list_invoices anonymous rejected by wrapper", await toolStatus("unauthenticated", "list_invoices"), 401);
+
   console.log("\n== Vulnerable mode ==");
+  check("#2 MCP get_invoice inherits backend BOLA", await toolStatus("user_b", "get_invoice", { invoice_id: "inv-1001" }), 200);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
   check("#3 user_a on /api/admin/users", (await rest("GET", "/api/admin/users", "user_a")).status, 200);

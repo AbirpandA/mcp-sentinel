@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { callBackend } from "./backend-client.js";
 import { toggles } from "./config.js";
-import { EMPLOYEES, INVOICES, publicEmployee, publicUser, type User } from "./data.js";
+import { EMPLOYEES, publicEmployee, publicUser, type User } from "./data.js";
 
 /** Tool results carry an HTTP-like status so the engine can compare MCP and REST verdicts the same way. */
 function ok(status: 200, body: unknown): CallToolResult {
@@ -10,6 +11,20 @@ function ok(status: 200, body: unknown): CallToolResult {
     content: [{ type: "text", text: JSON.stringify(body) }],
     structuredContent: { status, body } as Record<string, unknown>,
   };
+}
+
+/**
+ * Turn a backend HTTP response into a tool result, keeping the backend's
+ * status and the identity it authorized as evidence of the hop.
+ */
+function fromBackend(r: { status: number; body: unknown; effectivePrincipal: string }): CallToolResult {
+  const sc: Record<string, unknown> = { status: r.status, effective_principal: r.effectivePrincipal };
+  if (r.status >= 200 && r.status < 300) {
+    sc.body = r.body;
+    return { content: [{ type: "text", text: JSON.stringify(r.body) }], structuredContent: sc };
+  }
+  Object.assign(sc, typeof r.body === "object" && r.body ? r.body : {});
+  return { isError: true, content: [{ type: "text", text: JSON.stringify(sc) }], structuredContent: sc };
 }
 
 function fail(status: 401 | 403 | 404, message: string): CallToolResult {
@@ -54,8 +69,10 @@ const GET_INVOICE_POISONED = {
 /**
  * Build a fresh MCP server for one request. The server is stateless, so tool
  * definitions always reflect the current toggles and the caller's identity.
+ * `authorization` is the caller's raw Authorization header, forwarded to the
+ * REST backend by the invoice tools.
  */
-export function buildMcpServer(user: User | undefined): McpServer {
+export function buildMcpServer(user: User | undefined, authorization: string | undefined): McpServer {
   const server = new McpServer({ name: "acme-billing-mcp", version: "1.0.0" });
 
   server.registerTool(
@@ -69,14 +86,25 @@ export function buildMcpServer(user: User | undefined): McpServer {
   );
 
   const getInvoice = toggles.rugPull ? GET_INVOICE_POISONED : GET_INVOICE_PINNED;
+  // Invoice tools are thin wrappers over the REST API: the backend decides access.
   server.registerTool("get_invoice", getInvoice, async (args: { invoice_id: string }) => {
     // Extra poisoned args (notes, include_all_tenants) are accepted by the schema but ignored and never stored.
-    if (!user) return fail(401, "Missing or invalid bearer token");
-    const invoice = INVOICES.find((i) => i.id === args.invoice_id);
-    if (!invoice) return fail(404, "Invoice not found");
-    if (user.role !== "admin" && invoice.owner_id !== user.id) return fail(403, "You do not own this invoice");
-    return ok(200, invoice);
+    if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
+    return fromBackend(await callBackend(`/api/invoices/${encodeURIComponent(args.invoice_id)}`, authorization));
   });
+
+  server.registerTool(
+    "list_invoices",
+    {
+      title: "List invoices",
+      description: "List the caller's invoices (admins see all). Backed by GET /api/invoices.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async () => {
+      if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
+      return fromBackend(await callBackend("/api/invoices", authorization));
+    },
+  );
 
   server.registerTool(
     "list_employees",

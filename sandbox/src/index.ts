@@ -23,7 +23,11 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok", service: "mcp-sentinel-sandbox" });
 });
 
-app.use("/api", attachUser, restRouter);
+/** Every API response says which identity it was authorized as. Demo evidence for the hop view. */
+app.use("/api", attachUser, (req, res, next) => {
+  res.setHeader("X-Effective-Principal", req.user?.id ?? "anonymous");
+  next();
+}, restRouter);
 app.use("/debug", debugRouter);
 
 /**
@@ -31,7 +35,8 @@ app.use("/debug", debugRouter);
  * Discovery (initialize, tools/list) is open; each tool enforces its own auth.
  */
 app.post("/mcp", async (req: Request, res: Response) => {
-  const server = buildMcpServer(identify(req.header("authorization")));
+  const authorization = req.header("authorization");
+  const server = buildMcpServer(identify(authorization), authorization);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

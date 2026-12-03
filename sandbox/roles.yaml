@@ -126,6 +126,13 @@ rules:
     severity: high
     owasp_mcp_id: MCP07
 
+  - id: mcp-list-invoices-requires-auth
+    title: MCP tool list_invoices requires authentication (wraps GET /api/invoices)
+    resource: { kind: mcp_tool, name: list_invoices }
+    expect: { admin: allow, user_a: allow, user_b: allow, unauthenticated: deny }
+    severity: medium
+    owasp_mcp_id: MCP07
+
   - id: mcp-delete-employee-admin-only
     title: MCP tool delete_employee is admin only (simulated, no state change)
     resource: { kind: mcp_tool, name: delete_employee, arguments: { employee_id: emp-02 } }
@@ -139,7 +146,7 @@ mcp:
   # Baseline is pinned on the first scan (SHA-256 over name, description,
   # inputSchema and annotations per tool). Any later difference -> SCHEMA_DRIFT.
   pin_with_role: admin
-  pinned_tools: [whoami, get_invoice, list_employees, export_payroll, delete_employee]
+  pinned_tools: [whoami, get_invoice, list_invoices, list_employees, export_payroll, delete_employee]
   drift:
     severity: critical
     owasp_mcp_id: MCP03
