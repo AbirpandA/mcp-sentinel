@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the engine with all identity-hop checks, the local API with live streaming, the demo sandbox and the Control Room dashboard work today. Next: the real-SDK CVE proof and the demo.
+> **Status:** the engine with all identity-hop checks, the local API with live streaming, the demo sandbox, the Control Room dashboard and a real-CVE proof on the official Python SDK all work today. Next: the demo materials.
 
 ---
 
@@ -218,11 +218,20 @@ Full finding set: `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJ
 | `1` | At least one finding at or above `--fail-on` (default `high`) |
 | `2` | The scan couldn't finish: unreachable target or errored checks. The grade is `INCOMPLETE` |
 
-### When v2 is finished
+### On real code: the official Python MCP SDK
 
-- **Vulnerable sandbox** produces `DELEGATION_BYPASS` (MCP tool leaks what REST blocks), `CROSS_TENANT_LEAK` (Globex rows in Bob's results), session-hijack and wrong-audience findings, on top of BOLA, BFLA, missing auth and drift.
-- **Patched sandbox** gives **100/100**, exit `0`.
-- **The real official Python SDK:** the session probe fails on `mcp==1.27.1` and passes on `mcp==1.27.2`, which shows it works on real code, not only our own sandbox.
+The sandbox shows bugs we planted. [`fixtures/py-sdk-session`](fixtures/py-sdk-session/README.md) runs a small server on the **unmodified official MCP Python SDK** to show Sentinel catching a published vulnerability, CVE-2026-52869 (sessions not bound to the user who created them):
+
+```
+mcp==1.27.1   probe-session-binding  ✔ allow/200  ✘ deny /200
+              CRITICAL SESSION-HIJACK-bob  bob can use alice's MCP session
+                observed: bob's credentials plus alice's Mcp-Session-Id were accepted (status 200); whoami returned identity "u-alice"
+                hop: session created by: alice → request authenticated as: bob → served as: u-alice
+mcp==1.27.2   probe-session-binding  ✔ allow/200  ✔ deny /404       POSTURE SCORE 100/100 (A)
+```
+
+`./fixtures/py-sdk-session/verify.sh` reproduces both results (offline after a one-time `fetch-wheels.sh`).
+
 ### The dashboard
 
 Real screenshots from the Control Room against the sandbox.
@@ -408,7 +417,7 @@ probes:
 | Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | ✅ Done |
 | Sandbox | Tenants, MCP tools that call the REST API, 8 misconfigurations (4 identity-hop), hop trace, local OAuth, stateful MCP | ✅ Done |
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes, evidence in reports | ✅ Done |
-| Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
+| Proof | CVE-2026-52869 caught on the unmodified official Python SDK | ✅ Done |
 | Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | ✅ Done |
 | Demo | Script, slides, video | 🗓 Phase 7 |
 
@@ -463,7 +472,7 @@ We'd rather be honest than oversell:
 - **Score weights are a heuristic** for prioritising, not an industry standard.
 - **OWASP MCP Top 10 is still a draft (v0.1).** IDs used: MCP01 token mismanagement, MCP02 scope creep, MCP03 tool poisoning, MCP07 authN/Z, MCP10 context over-sharing.
 - **It tests what it can reach.** Rules and auto rules cover listed endpoints and tools; everything else is reported as a coverage note, not as a pass.
-- **The sandbox is a reproduction.** The official-SDK CVE fixture (Phase 5) is how we show results on unmodified real code.
+- **The sandbox is a reproduction.** The official-SDK CVE fixture is how we show results on unmodified real code; it covers the session-binding check only.
 
 ---
 
@@ -476,9 +485,9 @@ We'd rather be honest than oversell:
 | 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | ✅ |
 | 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | ✅ |
 | 4. Identity checks | Row ownership, parity, session and audience probes | ✅ |
-| 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🚧 Next |
+| 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | ✅ |
 | 6. Dashboard | Control Room with Identity Hop view | ✅ |
-| 7. Demo and submission | Script, slides, video | 🗓 |
+| 7. Demo and submission | Script, slides, video | 🚧 Next |
 
 After the hackathon: stdio transport, policy generation from OpenAPI, a GitHub Action, and in-dashboard policy editing. Details are in [docs/PLAN.md](docs/PLAN.md).
 

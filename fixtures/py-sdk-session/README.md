@@ -1,6 +1,6 @@
 # CVE-2026-52869 fixture: the official Python MCP SDK
 
-> Part of [MCP Sentinel](../../README.md). Design: [docs/SPEC.md §8](../../docs/SPEC.md#8-real-world-proof-phase-5).
+> Part of [MCP Sentinel](../../README.md). Design: [docs/SPEC.md §8](../../docs/SPEC.md#8-real-world-proof-implemented-in-phase-5).
 
 The sandbox shows Sentinel catching bugs we planted. This fixture shows it catching a **real, published vulnerability in code we didn't write**: the unmodified official MCP Python SDK.
 

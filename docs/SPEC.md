@@ -296,9 +296,17 @@ Express on `127.0.0.1:4000`, REST under `/api`, MCP (stateless Streamable HTTP, 
 
 ---
 
-## 8. Real-world proof (Phase 5)
+## 8. Real-world proof (implemented in Phase 5)
 
-`fixtures/py-sdk-session/`: a minimal FastMCP server using the **unmodified official Python SDK** with bearer auth and stateful Streamable HTTP. Two pinned versions: `mcp==1.27.1` (CVE-2026-52869, vulnerable) and `mcp==1.27.2` (fixed), installed offline from vendored wheels. Sentinel's session probe must fail the first and pass the second. Time-boxed to a 2-hour spike; if it can't be reproduced cleanly, it's dropped and the CVE is cited with the sandbox reproduction.
+`fixtures/py-sdk-session/`: a minimal FastMCP server using the **unmodified official Python SDK** with its own bearer auth (`TokenVerifier`, `AuthSettings`) and stateful Streamable HTTP, run under `mcp==1.27.1` (CVE-2026-52869) or `mcp==1.27.2`.
+
+**What the fix changed** (from the published wheels): 1.27.2's `StreamableHTTPSessionManager` stores the `authorization_context` (client id, issuer, subject) of the credential that created each session in `_session_owners`, and answers a request for that session with any other credential exactly like an unknown session: `404 Session not found`. 1.27.1 has no such check.
+
+**Result** (`verify.sh`):
+- 1.27.1: `SESSION-HIJACK-bob`, exit 1. Bob's token plus Alice's session id is served (200) and `whoami` returns `u-alice`.
+- 1.27.2: the replay gets 404; 100/100, exit 0.
+
+Wheels are downloaded once into a git-ignored `wheels/` folder (`fetch-wheels.sh`); `run.sh` installs with `pip --no-index`, so the demo runs offline. See [fixtures/py-sdk-session/README.md](../fixtures/py-sdk-session/README.md).
 
 ---
 

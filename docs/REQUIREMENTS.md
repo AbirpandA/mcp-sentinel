@@ -89,7 +89,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-PRB-1 | Session-binding probe | Open a stateful MCP session as role A, replay `Mcp-Session-Id` with role B's token; expect 401/403/404; acceptance → `SESSION_HIJACK` (MCP07); stateless server → info note | ✅ |
 | FR-PRB-2 | Token audience probe | Control call with an own-audience token must succeed; then a `foreign_resource` token; acceptance → `TOKEN_AUDIENCE` (MCP01) | ✅ |
 | FR-PRB-3 | Protected-resource metadata check (RFC 9728) | `/.well-known/oauth-protected-resource` exists and names the resource and lists `authorization_servers` (path-specific or root location); otherwise a medium finding | ✅ |
-| FR-PRB-4 | Real-SDK proof | Session probe fails against official Python SDK `mcp==1.27.1`, passes on `1.27.2`, offline | 🗓 P5 |
+| FR-PRB-4 | Real-SDK proof | Session probe fails against the unmodified official Python SDK `mcp==1.27.1` (SESSION-HIJACK, exit 1) and passes on `1.27.2` (replay 404, exit 0); `fixtures/py-sdk-session/verify.sh` asserts both, offline after a one-time wheel fetch | ✅ |
 
 ### 2.5 FR-RPT — Findings, scoring and reports
 
@@ -309,10 +309,18 @@ mcp-sentinel/
 | `lib/hop.ts`, `lib/select.ts`, `lib/trend.ts`, `lib/format.ts` | Hop model, cell → finding and default selection, trend points, sorting/labels | ✅ |
 | `lib/*.test.ts` | Vitest unit tests (38) | ✅ |
 
-### 6.4 CVE fixture (`fixtures/py-sdk-session/`, P5)
+### 6.4 CVE fixture (`fixtures/py-sdk-session/`)
 
-| Path | Logic it holds |
-|---|---|
+| Path | Logic it holds | Status |
+|---|---|---|
+| `server.py` | ~40-line FastMCP server on the unmodified SDK: its own bearer auth, stateful Streamable HTTP, `whoami` reporting the session's identity | ✅ |
+| `requirements-vuln.txt` / `requirements-fixed.txt` | `mcp==1.27.1` / `mcp==1.27.2` | ✅ |
+| `fetch-wheels.sh` | One-time download of both versions + deps into `wheels/` (git-ignored, platform-specific) | ✅ |
+| `run.sh` | Per-version venv, `pip --no-index` install, start the server | ✅ |
+| `verify.sh` | The test: red on 1.27.1, green on 1.27.2 | ✅ |
+| `policy.yaml` | Two roles and the session-binding probe | ✅ |
+
+---|---|
 | `server.py` | ~40-line FastMCP server with bearer auth, stateful Streamable HTTP |
 | `requirements-vuln.txt` / `requirements-fixed.txt` | `mcp==1.27.1` / `mcp==1.27.2` |
 | `wheels/` | Vendored wheels for offline install |

@@ -13,9 +13,9 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | 2. Engine platform | Streaming, MCP safety gating, Markdown report, `audit serve` API + SSE | ✅ Done |
 | 3. Sandbox v2 | Tenants, MCP → REST wrapper, 4 identity misconfigurations | ✅ Done |
 | 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | ✅ Done |
-| 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | 🚧 Next |
+| 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | ✅ Done |
 | 6. Dashboard | Control Room with live matrix and Identity Hop view | ✅ Done |
-| 7. Demo and submission | Script, slides, dry runs, video | 🗓 |
+| 7. Demo and submission | Script, slides, dry runs, video | 🚧 Next |
 
 **Dependencies:** 1 → (2 ∥ 3) → 4 → 6 → 7. Phase 5 can start any time after Phase 4's session probe.
 
@@ -101,12 +101,12 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] `finding.evidence` (foreign rows, hop identities); remediation snippets for the new categories; evidence in the Markdown report and `--details`; extend `sandbox/roles.yaml`.
 - **Exit met:** vulnerable sandbox → 20 findings incl. `DELEGATION_BYPASS` ×2, `CROSS_TENANT_LEAK` ×6, `SESSION_HIJACK`, `TOKEN_AUDIENCE`, BOLA, BFLA, missing auth; drift after rug pull; REST list row green while its MCP twin is red; each misconfiguration detected in isolation from patched mode; patched → 100/100, exit 0. New package `internal/probes` (84% coverage).
 
-## Phase 5 — Real-world proof (time-boxed: 2-hour spike first)
+## Phase 5 — Real-world proof ✅
 
 **Goal:** show Sentinel catches a real CVE in unmodified official code.
 
-- [ ] `fixtures/py-sdk-session/`: ~40-line FastMCP server, bearer auth, stateful Streamable HTTP; venvs for `mcp==1.27.1` and `mcp==1.27.2`; vendored wheels; `run.sh`; `policy.yaml`.
-- **Exit:** session probe red on 1.27.1, green on 1.27.2, with Wi-Fi off. If the spike fails: drop it, cite the CVE, keep the sandbox reproduction.
+- [x] `fixtures/py-sdk-session/`: ~40-line FastMCP server, the SDK's own bearer auth, stateful Streamable HTTP; per-version venvs for `mcp==1.27.1` and `mcp==1.27.2`; `fetch-wheels.sh` (one-time, git-ignored wheels) instead of committing ~15 MB of platform-specific binaries; `run.sh`; `verify.sh`; `policy.yaml`.
+- **Exit met:** the spike worked first time. Confirmed from the published wheels that 1.27.2 adds per-session credential binding. `verify.sh`: 1.27.1 → SESSION-HIJACK-bob (bob's token + alice's session id served as `u-alice`), exit 1; 1.27.2 → replay 404, 100/100, exit 0. Installs use `pip --no-index` from local wheels.
 
 ## Phase 6 — Control Room dashboard ✅
 
