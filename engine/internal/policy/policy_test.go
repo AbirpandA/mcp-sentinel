@@ -26,8 +26,20 @@ func TestLoadSandboxPolicy(t *testing.T) {
 			t.Errorf("%s level = %s, want %s", name, p.Roles.ByName[name].Level, lvl)
 		}
 	}
-	if len(p.Rules) != 9 {
-		t.Errorf("rules = %d, want 9", len(p.Rules))
+	// The demo policy grows with the sandbox; check the rules the demo relies
+	// on rather than an exact count.
+	ids := map[string]bool{}
+	for _, r := range p.Rules {
+		ids[r.ID] = true
+	}
+	for _, want := range []string{
+		"rest-invoice-owner-only", "rest-admin-users", "rest-admin-payroll-export",
+		"mcp-export-payroll-admin-only", "mcp-get-invoice-owner-only",
+		"mcp-list-invoices-requires-auth", "mcp-search-invoices-requires-auth", "mcp-delete-employee-admin-only",
+	} {
+		if !ids[want] {
+			t.Errorf("sandbox policy is missing rule %s", want)
+		}
 	}
 	if !filepath.IsAbs(p.Target.OpenAPI) {
 		t.Errorf("openapi path not resolved: %s", p.Target.OpenAPI)

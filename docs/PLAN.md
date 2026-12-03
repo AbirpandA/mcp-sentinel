@@ -31,7 +31,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 
 | Module | Test style | Commands |
 |---|---|---|
-| Engine | Go table tests with `httptest` fakes (pattern: `engine/internal/matrix/runner_test.go`), golden files, temp SQLite | `cd engine && go test -race ./... && go build ./...` |
+| Engine | Go table tests with `httptest` fakes (pattern: `engine/internal/matrix/runner_test.go`), golden files, temp SQLite | `cd engine && go test -count=1 -race ./... && go build ./...` |
 | Sandbox | Vulnerable-vs-patched assertions in `scripts/smoke.mjs` | `cd sandbox && npm run build && npm run smoke` |
 | Dashboard | Vitest + Testing Library for logic (SSE reducer, score helpers, hop model) | `cd dashboard && npm run typecheck && npm run build` |
 
