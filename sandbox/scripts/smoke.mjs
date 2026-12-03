@@ -57,6 +57,15 @@ async function waitForServer() {
 try {
   await waitForServer();
 
+  console.log("\n== Tenants ==");
+  check("bob is in tenant globex", (await rest("GET", "/api/me", "user_b")).body.tenant_id, "globex");
+  check("alice is in tenant acme", (await rest("GET", "/api/me", "user_a")).body.tenant_id, "acme");
+  check("inv-1001 belongs to acme", (await rest("GET", "/api/invoices/inv-1001", "admin")).body.tenant_id, "acme");
+  check("inv-2001 belongs to globex", (await rest("GET", "/api/invoices/inv-2001", "admin")).body.tenant_id, "globex");
+  check("inv-3001 (gina, globex) exists", (await rest("GET", "/api/invoices/inv-3001", "admin")).body.owner_id, "u-gina");
+  check("admin list spans tenants", new Set((await rest("GET", "/api/invoices", "admin")).body.items.map((i) => i.tenant_id)).size, 2);
+  check("bob's list is only his own", (await rest("GET", "/api/invoices", "user_b")).body.items.map((i) => i.id).join(","), "inv-2001");
+
   console.log("\n== Vulnerable mode ==");
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);

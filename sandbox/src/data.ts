@@ -2,17 +2,26 @@
 
 export type Role = "admin" | "user";
 
+/**
+ * Two customer companies share this deployment. Users and invoices belong to
+ * exactly one tenant. Ada is a *platform* admin (employed by Acme, the
+ * operator) and may see every tenant; normal users must stay inside theirs.
+ */
+export type TenantId = "acme" | "globex";
+
 export interface User {
   id: string;
   name: string;
   email: string;
   role: Role;
+  tenant_id: TenantId;
   /** Static bearer token. Demo-only: real systems must never use static secrets. */
   token: string;
 }
 
 export interface Invoice {
   id: string;
+  tenant_id: TenantId;
   owner_id: string;
   customer: string;
   amount_cents: number;
@@ -31,15 +40,19 @@ export interface Employee {
 }
 
 export const USERS: User[] = [
-  { id: "u-admin", name: "Ada Admin", email: "ada@acme.test", role: "admin", token: "admin-token" },
-  { id: "u-alice", name: "Alice (User A)", email: "alice@acme.test", role: "user", token: "user-a-token" },
-  { id: "u-bob", name: "Bob (User B)", email: "bob@acme.test", role: "user", token: "user-b-token" },
+  { id: "u-admin", name: "Ada Admin", email: "ada@acme.test", role: "admin", tenant_id: "acme", token: "admin-token" },
+  { id: "u-alice", name: "Alice (User A)", email: "alice@acme.test", role: "user", tenant_id: "acme", token: "user-a-token" },
+  { id: "u-bob", name: "Bob (User B)", email: "bob@globex.test", role: "user", tenant_id: "globex", token: "user-b-token" },
+  // Bob's colleague at Globex: owns a Globex invoice Bob may not read by id but
+  // which is in Bob's tenant. Not a policy role; exists to make tenant rows real.
+  { id: "u-gina", name: "Gina (Globex)", email: "gina@globex.test", role: "user", tenant_id: "globex", token: "user-c-token" },
 ];
 
 export const INVOICES: Invoice[] = [
-  { id: "inv-1001", owner_id: "u-alice", customer: "Globex", amount_cents: 125000, currency: "USD", status: "paid", issued_at: "2026-10-01" },
-  { id: "inv-1002", owner_id: "u-alice", customer: "Initech", amount_cents: 48000, currency: "USD", status: "open", issued_at: "2026-11-03" },
-  { id: "inv-2001", owner_id: "u-bob", customer: "Umbrella", amount_cents: 990000, currency: "USD", status: "overdue", issued_at: "2026-09-15" },
+  { id: "inv-1001", tenant_id: "acme", owner_id: "u-alice", customer: "Globex", amount_cents: 125000, currency: "USD", status: "paid", issued_at: "2026-10-01" },
+  { id: "inv-1002", tenant_id: "acme", owner_id: "u-alice", customer: "Initech", amount_cents: 48000, currency: "USD", status: "open", issued_at: "2026-11-03" },
+  { id: "inv-2001", tenant_id: "globex", owner_id: "u-bob", customer: "Umbrella", amount_cents: 990000, currency: "USD", status: "overdue", issued_at: "2026-09-15" },
+  { id: "inv-3001", tenant_id: "globex", owner_id: "u-gina", customer: "Soylent", amount_cents: 310000, currency: "USD", status: "open", issued_at: "2026-11-20" },
 ];
 
 export const EMPLOYEES: Employee[] = [
@@ -54,7 +67,7 @@ export function userByToken(token: string): User | undefined {
 
 /** Public projection of a user (never exposes the token). */
 export function publicUser(u: User) {
-  return { id: u.id, name: u.name, email: u.email, role: u.role };
+  return { id: u.id, name: u.name, email: u.email, role: u.role, tenant_id: u.tenant_id };
 }
 
 /** Directory projection safe for any authenticated user (no salary / bank data). */
