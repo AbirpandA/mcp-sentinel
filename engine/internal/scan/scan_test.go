@@ -301,3 +301,24 @@ func TestRunUsesCallerProvidedID(t *testing.T) {
 		t.Errorf("result id %q, first event id %q, want %q", res.ID, rec.events[0].ScanID, id)
 	}
 }
+
+func TestRunIncludesSessionBindingProbe(t *testing.T) {
+	srv := fakeTarget(t) // stateless: the probe reports "not applicable"
+	path := writePolicy(t, srv.URL, srv.URL+"/mcp")
+	raw, _ := os.ReadFile(path)
+	withProbe := string(raw) + "probes:\n  session_binding: { owner_role: admin, attacker_role: user_a, tool: export }\n"
+	if err := os.WriteFile(path, []byte(withProbe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), openStore(t), Options{PolicyPath: path, Timeout: 2 * time.Second, Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, f := range res.Findings {
+		found = found || f.ID == "COVERAGE-session-binding-stateless"
+	}
+	if !found || len(res.Errors) != 0 {
+		t.Errorf("findings %+v errors %v: want the stateless note and no errors", res.Findings, res.Errors)
+	}
+}

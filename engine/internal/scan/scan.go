@@ -22,6 +22,7 @@ import (
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/openapi"
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/planner"
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/policy"
+	"github.com/AbirpandA/mcp-sentinel/engine/internal/probes"
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/report"
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/store"
 )
@@ -142,6 +143,24 @@ func Run(ctx context.Context, st *store.Store, o Options) (*model.ScanResult, er
 
 	res.Cells = append(res.Cells, cells...)
 	res.Findings = append(res.Findings, mfind...)
+
+	// Identity probes that aren't plain (rule x role) calls.
+	var probeResults []probes.Result
+	if sb := pol.Probes.SessionBinding; sb != nil && mcpURL != "" {
+		cfg := *sb
+		if cfg.MCPURL == "" {
+			cfg.MCPURL = mcpURL
+		}
+		probeResults = append(probeResults, probes.SessionBinding(ctx, httpClient, &cfg, pol.Roles, o.Timeout))
+	}
+	for _, pr := range probeResults {
+		for i := range pr.Cells {
+			emit(model.Event{Type: "cell", ScanID: res.ID, Cell: &pr.Cells[i]})
+		}
+		res.Cells = append(res.Cells, pr.Cells...)
+		res.Findings = append(res.Findings, pr.Findings...)
+		res.Errors = append(res.Errors, pr.Errors...)
+	}
 	for _, c := range cells {
 		if c.Verdict == model.Error {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s / %s: %s", c.RuleID, c.Role, c.Detail))

@@ -373,7 +373,7 @@ func TestEvaluateRowOwnershipEdgeCases(t *testing.T) {
 }
 
 func TestPrincipalIsReadFromResponses(t *testing.T) {
-	o := fromCallResult(&mcp.CallResult{StructuredContent: map[string]any{"status": float64(200), "effective_principal": "svc-mcp", "body": map[string]any{}}})
+	o := FromCallResult(&mcp.CallResult{StructuredContent: map[string]any{"status": float64(200), "effective_principal": "svc-mcp", "body": map[string]any{}}})
 	if o.Principal != "svc-mcp" {
 		t.Errorf("MCP principal = %q", o.Principal)
 	}

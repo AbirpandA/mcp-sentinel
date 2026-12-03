@@ -323,7 +323,7 @@ func (r *Runner) executeMCP(ctx context.Context, rule policy.Rule, role policy.R
 		var res *mcp.CallResult
 		res, err = s.CallTool(ctx, rule.Resource.Name, rule.Resource.Arguments)
 		if err == nil {
-			return fromCallResult(res)
+			return FromCallResult(res)
 		}
 	}
 	var hs *mcp.HTTPStatusError
@@ -333,10 +333,10 @@ func (r *Runner) executeMCP(ctx context.Context, rule policy.Rule, role policy.R
 	return Observation{Err: err}
 }
 
-// fromCallResult maps a tool result onto an HTTP-like status. Servers that
+// FromCallResult maps a tool result onto an HTTP-like status. Servers that
 // publish structuredContent.status (like the sandbox) are read exactly;
 // otherwise isError means denied and success means 200.
-func fromCallResult(res *mcp.CallResult) Observation {
+func FromCallResult(res *mcp.CallResult) Observation {
 	var textBody any
 	if len(res.Content) > 0 && res.Content[0].Type == "text" {
 		if json.Unmarshal([]byte(res.Content[0].Text), &textBody) != nil {
@@ -365,6 +365,10 @@ func fromCallResult(res *mcp.CallResult) Observation {
 
 func isAllowed(status int) bool { return status >= 200 && status < 300 }
 func isDenied(status int) bool  { return status == 401 || status == 403 || status == 404 }
+
+// IsAllowed reports a 2xx status; IsDenied reports 401, 403 or 404.
+func IsAllowed(status int) bool { return isAllowed(status) }
+func IsDenied(status int) bool  { return isDenied(status) }
 
 // Evaluate applies the rule's expectations to the observations. Pure and
 // deterministic: same inputs always yield the same cells and findings.

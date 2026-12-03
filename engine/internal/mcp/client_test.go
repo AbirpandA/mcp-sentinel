@@ -223,3 +223,35 @@ func TestErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestAsKeepsSessionButSwapsIdentity(t *testing.T) {
+	f := &fakeServer{handle: func(w http.ResponseWriter, method string, id, _ json.RawMessage) {
+		if method == "initialize" {
+			w.Header().Set("Mcp-Session-Id", "sess-a")
+			jsonResult(w, id, initResult)
+			return
+		}
+		jsonResult(w, id, `{"content":[]}`)
+	}}
+	srv := f.start(t)
+	owner, err := NewClient(srv.URL, srv.Client()).Connect(context.Background(), map[string]string{"Authorization": "Bearer alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner.SessionID() != "sess-a" {
+		t.Fatalf("SessionID = %q", owner.SessionID())
+	}
+	if _, err := owner.As(map[string]string{"Authorization": "Bearer bob"}).CallTool(context.Background(), "whoami", nil); err != nil {
+		t.Fatal(err)
+	}
+	last := f.requests[len(f.requests)-1]
+	if last.Get("Authorization") != "Bearer bob" || last.Get("Mcp-Session-Id") != "sess-a" || last.Get("MCP-Protocol-Version") != "2025-06-18" {
+		t.Errorf("replayed request headers = %v", last)
+	}
+	if _, err := owner.CallTool(context.Background(), "whoami", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.requests[len(f.requests)-1].Get("Authorization") != "Bearer alice" {
+		t.Error("As must not change the original session's identity")
+	}
+}

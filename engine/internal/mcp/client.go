@@ -106,6 +106,18 @@ func (c *Client) Connect(ctx context.Context, headers map[string]string) (*Sessi
 	return s, nil
 }
 
+// SessionID is the Mcp-Session-Id the server issued, or "" for stateless servers.
+func (s *Session) SessionID() string { return s.sessionID }
+
+// As returns a copy of the session that sends different identity headers but
+// the same session id and protocol version. Used to test whether a server
+// binds sessions to the principal that created them.
+func (s *Session) As(headers map[string]string) *Session {
+	c := *s
+	c.headers = headers
+	return &c
+}
+
 // ListTools returns every tool, following pagination cursors.
 func (s *Session) ListTools(ctx context.Context) ([]Tool, error) {
 	var all []Tool

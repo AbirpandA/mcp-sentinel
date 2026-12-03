@@ -142,6 +142,18 @@ server.registerTool(%q, toolConfig, async (args, extra) => {
 });`, mcpRule.Resource.Name, restRule.Resource.Label(), restRule.ID, mcpRule.Resource.Name, restRule.Resource.Path)
 }
 
+// SessionBinding fixes a stateful MCP server whose sessions accept any principal.
+func SessionBinding() string {
+	return `// Bind every session to the principal that created it and check it on
+// *every* request, not just at initialize (CVE-2026-52869: official Python
+// SDK < 1.27.2; upgrade first if you use it).
+const session = sessions.get(req.header("mcp-session-id"));
+const caller = await verifyBearer(req);                 // signature, audience, expiry
+if (!session || !caller || caller.sub !== session.ownerSub) {
+  return res.status(404).json({ error: "session not found" }); // don't confirm it exists
+}`
+}
+
 // LeakAllowed fixes sensitive fields returned to a role that may call the resource.
 func LeakAllowed(rule policy.Rule, fields []string) string {
 	return hint(rule) + fmt.Sprintf(`// Return an explicit allow-list projection instead of the raw record

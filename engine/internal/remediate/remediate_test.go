@@ -169,3 +169,12 @@ func TestDelegationNamesBothTwins(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionBindingSnippet(t *testing.T) {
+	got := SessionBinding()
+	for _, want := range []string{"ownerSub", "every* request", "CVE-2026-52869", "404"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
