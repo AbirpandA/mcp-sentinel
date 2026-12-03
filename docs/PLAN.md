@@ -125,7 +125,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 
 ## Phase 7 — Demo and submission
 
-- [x] 3-minute demo script: [docs/DEMO.md](DEMO.md) (setup, timed beats, fallbacks, likely questions).
+- [x] 3-minute demo script with setup, timed beats, fallbacks and likely questions (kept locally as `docs/DEMO.md`, git-ignored).
 - [x] One-command start and preflight: `scripts/demo.sh start | check | stop`. `check` dry-runs every beat (15 checks) and resets the sandbox and history.
 - [x] Slides: problem → incidents → live demo → real CVE → limitations (11-slide deck on claude.ai, private until shared).
 - [x] Backup video: `scripts/record-demo.mjs` records the real dashboard (captioned, ~50 s, 1600×900) to `.demo/backup-demo.webm`.

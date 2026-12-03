@@ -1,5 +1,6 @@
 // Records the backup demo video by driving the real Control Room through the
-// same beats as docs/DEMO.md, with captions so it works without audio.
+// demo beats (run scan, identity hop, session hijack, real SDK, rug pull,
+// apply fix, history), with captions so it works without audio.
 //
 //   scripts/demo.sh start && scripts/demo.sh check
 //   cd scripts && npm install && npm run record      -> ../.demo/backup-demo.webm
