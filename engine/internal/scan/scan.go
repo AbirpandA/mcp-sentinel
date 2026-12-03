@@ -27,6 +27,7 @@ import (
 )
 
 type Options struct {
+	ID          string // scan id to use; generated with NewID when empty
 	PolicyPath  string
 	OpenAPIPath string // overrides policy target.openapi
 	BaseURL     string // overrides policy target.base_url
@@ -69,8 +70,12 @@ func Run(ctx context.Context, st *store.Store, o Options) (*model.ScanResult, er
 	}
 	specPath := first(o.OpenAPIPath, pol.Target.OpenAPI)
 
+	id := o.ID
+	if id == "" {
+		id = NewID(time.Now())
+	}
 	res := &model.ScanResult{
-		ID:        newID(time.Now()),
+		ID:        id,
 		StartedAt: time.Now().UTC(),
 		Target:    model.Target{BaseURL: baseURL, MCPURL: mcpURL, OpenAPI: specPath, Policy: pol.Path},
 		Roles:     pol.Roles.Order,
@@ -199,7 +204,8 @@ func first(vals ...string) string {
 	return ""
 }
 
-func newID(t time.Time) string {
+// NewID returns a sortable, unique scan id such as scan-20261203T100000Z-1a2b3c.
+func NewID(t time.Time) string {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b)
 	return "scan-" + t.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b)

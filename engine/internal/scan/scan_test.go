@@ -283,3 +283,21 @@ func TestNormalizeMCPURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRunUsesCallerProvidedID(t *testing.T) {
+	srv := fakeTarget(t)
+	rec := &recorder{}
+	id := NewID(time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC))
+	if !strings.HasPrefix(id, "scan-20261203T100000Z-") {
+		t.Errorf("NewID = %q", id)
+	}
+	res, err := Run(context.Background(), openStore(t), Options{
+		ID: id, PolicyPath: writePolicy(t, srv.URL, srv.URL+"/mcp"), Timeout: 2 * time.Second, OnEvent: rec.on, Log: quiet,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ID != id || rec.events[0].ScanID != id {
+		t.Errorf("result id %q, first event id %q, want %q", res.ID, rec.events[0].ScanID, id)
+	}
+}
