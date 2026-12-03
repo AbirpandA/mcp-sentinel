@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -190,5 +191,60 @@ func TestDataSurvivesReopen(t *testing.T) {
 func TestOpenFailsOnUnwritablePath(t *testing.T) {
 	if _, err := Open(context.Background(), filepath.Join(t.TempDir(), "missing-dir", "x.db")); err == nil {
 		t.Error("expected error opening a DB in a non-existent directory")
+	}
+}
+
+func TestGetScanReturnsSavedResult(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	in := sampleScan("scan-1")
+	if err := s.SaveScan(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetScan(ctx, "scan-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "scan-1" || got.Score != 70 || len(got.Cells) != 2 || len(got.Findings) != 2 ||
+		got.Findings[1].Diff[0].After != "b" || !got.StartedAt.Equal(in.StartedAt) {
+		t.Errorf("GetScan = %+v", got)
+	}
+	if _, err := s.GetScan(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing scan err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestListScansNewestFirstWithCounts(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	for i, id := range []string{"scan-old", "scan-new", "scan-mid"} {
+		r := sampleScan(id)
+		r.StartedAt = time.Date(2026, 12, 3, 10, []int{0, 20, 10}[i], 0, 0, time.UTC)
+		r.FinishedAt = r.StartedAt.Add(time.Second)
+		if id == "scan-new" {
+			r.Findings, r.Score, r.Grade = nil, 100, "A"
+		}
+		if err := s.SaveScan(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ListScans(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ID != "scan-new" || got[1].ID != "scan-mid" || got[2].ID != "scan-old" {
+		t.Fatalf("order = %+v", got)
+	}
+	if got[0].Score != 100 || got[0].Grade != "A" || len(got[0].FindingCounts) != 0 {
+		t.Errorf("clean summary = %+v", got[0])
+	}
+	if c := got[1].FindingCounts; c["high"] != 1 || c["critical"] != 1 {
+		t.Errorf("counts = %v, want high 1 critical 1", c)
+	}
+	if !got[2].StartedAt.Equal(time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)) || got[2].FinishedAt.Sub(got[2].StartedAt) != time.Second {
+		t.Errorf("times = %v %v", got[2].StartedAt, got[2].FinishedAt)
+	}
+	if lim, _ := s.ListScans(ctx, 1); len(lim) != 1 || lim[0].ID != "scan-new" {
+		t.Errorf("limit 1 = %+v", lim)
 	}
 }

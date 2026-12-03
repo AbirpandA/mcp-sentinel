@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"time"
@@ -173,4 +174,84 @@ func (s *Store) CountScans(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM scans`).Scan(&n)
 	return n, err
+}
+
+// ErrNotFound is returned when a scan id does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ScanSummary is one row of the scan history.
+type ScanSummary struct {
+	ID            string         `json:"id"`
+	StartedAt     time.Time      `json:"started_at"`
+	FinishedAt    time.Time      `json:"finished_at"`
+	Score         int            `json:"score"`
+	Grade         string         `json:"grade"`
+	FindingCounts map[string]int `json:"finding_counts"` // severity -> count, info excluded
+}
+
+// GetScan loads the full result of a saved scan.
+func (s *Store) GetScan(ctx context.Context, id string) (*model.ScanResult, error) {
+	var blob string
+	err := s.db.QueryRowContext(ctx, `SELECT result_json FROM scans WHERE id = ?`, id).Scan(&blob)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r model.ScanResult
+	if err := json.Unmarshal([]byte(blob), &r); err != nil {
+		return nil, fmt.Errorf("decode scan %s: %w", id, err)
+	}
+	return &r, nil
+}
+
+// ListScans returns up to limit scans, newest first, with non-info finding
+// counts per severity.
+func (s *Store) ListScans(ctx context.Context, limit int) ([]ScanSummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, started_at, finished_at, score, grade FROM scans ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := []ScanSummary{}
+	idx := map[string]int{}
+	for rows.Next() {
+		var sum ScanSummary
+		var started, finished string
+		if err := rows.Scan(&sum.ID, &started, &finished, &sum.Score, &sum.Grade); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		sum.StartedAt, _ = time.Parse(time.RFC3339Nano, started)
+		sum.FinishedAt, _ = time.Parse(time.RFC3339Nano, finished)
+		sum.FindingCounts = map[string]int{}
+		idx[sum.ID] = len(out)
+		out = append(out, sum)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	counts, err := s.db.QueryContext(ctx,
+		`SELECT scan_id, severity, COUNT(*) FROM findings WHERE severity != 'info' GROUP BY scan_id, severity`)
+	if err != nil {
+		return nil, err
+	}
+	defer counts.Close()
+	for counts.Next() {
+		var id, sev string
+		var n int
+		if err := counts.Scan(&id, &sev, &n); err != nil {
+			return nil, err
+		}
+		if i, ok := idx[id]; ok {
+			out[i].FindingCounts[sev] = n
+		}
+	}
+	return out, counts.Err()
 }
