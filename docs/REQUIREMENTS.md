@@ -2,7 +2,7 @@
 
 This document defines what the finished product must do, how well it must do it, what it is built with, and where each piece of logic lives. It is the reference for "is this feature done?".
 
-- **Status legend:** ✅ Done · 🚧 In progress · 🗓 Planned (with phase number from [PLAN.md](PLAN.md))
+- **Status legend:** ✅ Done · 🗓 Not built (optional or future work). Phase history is in [PLAN.md](PLAN.md).
 - **Related:** [README](../README.md) (overview and usage) · [SPEC.md](SPEC.md) (architecture and contracts) · [PLAN.md](PLAN.md) (execution phases)
 
 ---
@@ -68,7 +68,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-INT-5 | Detect tool poisoning: instruction-like patterns in descriptions | Configurable regexes; match → `TOOL_POISONING` | ✅ |
 | FR-INT-6 | Hygiene: state-changing tools must set `destructiveHint` | Missing hint → `HYGIENE` finding | ✅ |
 | FR-INT-7 | Only call MCP tools that declare `readOnlyHint: true` unless the rule has `unsafe: true` (MCP defaults treat unannotated tools as destructive) | Such rules are skipped with a `COVERAGE-unsafe-tool-*` info note and never called | ✅ |
-| FR-INT-8 | Re-pin current manifest on request | `--repin` (CLI) and re-pin button/API (dashboard) replace baselines | ✅ CLI · 🗓 P6 UI |
+| FR-INT-8 | Re-pin current manifest on request | `--repin` (CLI) and `POST /api/scans {"repin":true}` (API) replace baselines | ✅ (no dashboard button) |
 
 ### 2.3 FR-MAT — Role permission matrix
 
@@ -205,7 +205,7 @@ roles.yaml + openapi.yaml
                                                       │
                      store.SaveScan (SQLite) ◀────────┤──────▶ report.Print (CLI)
                                                       │
-                                 model.Event stream ──▶ (P2) internal/api SSE ──▶ dashboard
+                                 model.Event stream ──▶ internal/api SSE ──▶ dashboard
 ```
 
 ### 5.2 Data models (engine `internal/model`, JSON is the API contract)
@@ -242,8 +242,10 @@ mcp-sentinel/
 │   └── PLAN.md                   Phase plan and status
 ├── engine/
 ├── sandbox/
-├── dashboard/                    (P6)
-└── fixtures/py-sdk-session/      (P5)
+├── dashboard/                    Control Room (Next.js)
+├── fixtures/py-sdk-session/      official-SDK CVE fixture
+├── scripts/                      demo.sh, record-demo.mjs
+└── LICENSE                       Apache-2.0
 ```
 
 ### 6.1 Engine (`engine/`)

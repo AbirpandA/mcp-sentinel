@@ -55,7 +55,7 @@ Sentinel **calls the target as each role**, through REST and MCP, and judges res
                                   ┌────────────────────────▼────────────────────────┐
                                   │ Target :4000 — sandbox (or your system)         │
                                   │  /mcp (MCP server) ──backend-client──▶ /api/*   │
-                                  │  /oauth/token, /.well-known/... (P3)            │
+                                  │  /oauth/token, /.well-known/...                 │
                                   │  /debug/* (demo controls, never scanned)        │
                                   └─────────────────────────────────────────────────┘
 ```
@@ -64,16 +64,15 @@ Sentinel **calls the target as each role**, through REST and MCP, and judges res
 
 ### 3.1 Scan pipeline (`internal/scan.Run`)
 
-1. `policy.Load` + `openapi.Load`.
+1. `policy.Load` (validates roles, rules, `row_owner`, `parity_with` links and probe blocks) + `openapi.Load`.
 2. `mcp.Client.Connect` as `mcp.pin_with_role` → `ListTools`.
-3. `planner.Build` → explicit rules, `auto-*` rules, coverage notes; skips unsafe REST methods and MCP tools not annotated `readOnlyHint: true` unless `unsafe: true`; (P4) validates `parity_with` links.
+3. `planner.Build` → explicit rules, `auto-*` rules, coverage notes; skips unsafe REST methods and MCP tools not annotated `readOnlyHint: true` unless `unsafe: true`.
 4. In parallel:
-   - `inspector.Inspect` (pin / drift / new / removed) + `inspector.Hygiene` (poisoning, hints).
-   - `matrix.Runner.Run` (bounded pool, rate limit, one MCP session per role) → `matrix.Evaluate` per rule. (P2: cells emitted per rule as soon as it finishes.)
-   - (P4) `probes.Session`, `probes.Audience`.
-5. (P4) Cross-rule pass: parity (`DELEGATION_BYPASS`).
-6. `report.Score`, `report.OwaspSummary` → `store.SaveScan` → output (table, JSON, P2 Markdown).
-7. Every step emits `model.Event` through `Options.OnEvent` (P2: forwarded to SSE).
+   - `inspector.Inspect` (pin / drift / new / removed) + `inspector.Hygiene` (poisoning, hints, undeclared tools).
+   - `matrix.Runner.Run` (bounded pool, rate limit, one MCP session per role). Each rule is evaluated by `matrix.Evaluate` (status verdicts, forbidden fields, row ownership) and streamed the moment its last check returns. After all rules: `matrix.Parity` for every MCP rule with `parity_with` (`DELEGATION_BYPASS`).
+5. Identity probes, if configured: `probes.SessionBinding` (`probes.session_binding`) and `probes.Audience` (`target.oauth`). Their results are matrix cells too.
+6. `report.Score`, `report.OwaspSummary` → `store.SaveScan` → output (table, `--details`, JSON; `report.Markdown` via the API).
+7. Every step emits `model.Event` through `Options.OnEvent`, which `audit serve` forwards to SSE.
 
 ### 3.2 Verdict rules (deterministic)
 
@@ -86,9 +85,9 @@ Sentinel **calls the target as each role**, through REST and MCP, and judges res
 Extra checks on top of the verdict:
 - **Forbidden fields:** a forbidden key anywhere in the JSON (including error bodies) for a denied role → `DATA_LEAK`.
 - **Key overlap:** reported as evidence ("shares 7/7 JSON keys with admin's response").
-- **Row ownership (P4):** see §6.1.
+- **Row ownership:** see §6.1.
 
-For MCP, the "status" is taken in this order (`matrix.fromCallResult`):
+For MCP, the "status" is taken in this order (`matrix.FromCallResult`):
 1. `structuredContent.status` if the tool publishes it (the sandbox does);
 2. otherwise `isError: true` counts as 403 (deny) and success as 200;
 3. a transport-level HTTP 401/403 is kept as that status;
@@ -216,13 +215,13 @@ The JSON field names in `engine/internal/model/model.go` **are** the contract (`
 "evidence": {
   "rows_foreign": ["inv-1001", "inv-1002"],     // CROSS_TENANT_LEAK (Acme rows returned to Bob)
   "hop": [                                        // shown in the Identity Hop view
-    { "hop": "agent → mcp",     "identity": "u-bob" },
-    { "hop": "mcp → backend",   "identity": "svc-mcp" }
+    { "hop": "agent → mcp",            "identity": "user_b" },
+    { "hop": "backend authorized as",  "identity": "svc-mcp" }
   ]
 }
 ```
 
-`hop` is filled only when the target exposes the `X-Effective-Principal` header; it is **display evidence only** and never affects a verdict.
+For row ownership and parity findings, `hop` is filled only when the target reports the identity it authorized (`X-Effective-Principal` on REST, `structuredContent.effective_principal` on MCP). The session probe always fills a three-step chain (`session created by` → `request authenticated as` → `served as`). Hop data is **display evidence only** and never affects a verdict.
 
 ### 5.3 SQLite schema
 
@@ -232,29 +231,31 @@ The JSON field names in `engine/internal/model/model.go` **are** the contract (`
 
 ## 6. Check algorithms
 
-### 6.1 Row ownership → `CROSS_TENANT_LEAK` (P4)
+### 6.1 Row ownership → `CROSS_TENANT_LEAK`
 
-1. For a cell whose role is expected to `allow` and got 2xx, walk the JSON body and collect every object that has `row_owner.field` (arrays at any depth, e.g. `items[]`).
+1. For a cell whose role is expected to `allow`, got 2xx and is not in `row_owner.exempt_roles`, walk the JSON body and collect every object that has `row_owner.field` (arrays at any depth, e.g. `items[]`).
 2. For each such row, compare `row[field]` with `role.attrs[equals_role_attr]`.
-3. Any mismatch → finding (critical, MCP10) with offending row IDs (`id` field if present) in `evidence.rows_foreign`; the cell stays `PASS` for status but gets `detail: "2 foreign rows"` and verdict `FAIL`.
+3. Any mismatch → finding (critical, MCP10) with offending row IDs (`id` field if present) in `evidence.rows_foreign`; the cell's verdict becomes `FAIL` (its status stays 2xx) and its detail says how many rows belong to someone else.
 4. Responses with zero owned rows produce no finding (cannot prove a leak), and are noted in `detail`.
 
-### 6.2 REST ↔ MCP parity → `DELEGATION_BYPASS` (P4)
+### 6.2 REST ↔ MCP parity → `DELEGATION_BYPASS`
 
-After both rules run: for each role, if the REST twin's **observed** verdict is denied (401/403/404) or its rows were filtered, but the MCP rule's observed result is allowed (or returns rows the REST call did not), emit a critical finding (MCP01/MCP07) "MCP tool grants user_b what REST denies". Uses observations, not expectations, so it catches bypasses even when the policy for the MCP rule is wrong.
+After both rules run: for each role, if the REST twin's **observed** verdict is denied (401/403/404) or its rows were filtered, but the MCP rule's observed result is allowed (or returns rows the REST call did not), emit a critical finding (MCP01) "mcp:<tool> grants <role> more than <REST rule> does", with the extra row ids (by `id` field) and hop evidence. MCP being stricter than REST, or an errored call on either side, is not flagged. Uses observations, not expectations, so it catches bypasses even when the policy for the MCP rule is wrong.
 
-### 6.3 Session binding → `SESSION_HIJACK` (P4)
+### 6.3 Session binding → `SESSION_HIJACK`
 
 1. `initialize` as `owner_role` with stateful transport; record `Mcp-Session-Id`.
 2. Call `probes.session_binding.tool` as owner (expect success; else probe `ERROR`).
 3. Send the same request with the **same session ID** and `attacker_role`'s token.
-4. Pass if 401/403/404 (or a JSON-RPC auth error). Any success → critical, MCP07. If the server is stateless (no session ID issued) → info "not applicable".
+4. Pass if 401/403/404 (or a JSON-RPC error). Any success → critical, MCP07. If the server is stateless (no session ID issued) → info "not applicable".
 
-### 6.4 Audience → `TOKEN_AUDIENCE` (P4)
+### 6.4 Audience → `TOKEN_AUDIENCE`
 
-1. `GET /.well-known/oauth-protected-resource` (RFC 9728): must exist, `resource` must equal `target.oauth.resource`, `authorization_servers` must be non-empty; otherwise medium finding.
-2. `POST token_url {resource: foreign_resource}` as `client_role` → foreign token.
-3. Call MCP `tools/list`/a safe tool with it. Pass if 401/403. Acceptance → high, MCP01.
+1. RFC 9728 metadata: `GET /.well-known/oauth-protected-resource/<path>`, then the root location. It must exist, be JSON, name `target.oauth.resource` and list at least one authorization server; otherwise a medium finding (`AUDIENCE-metadata`).
+2. Control: `POST token_url {resource: target.oauth.resource}` as `client_role`, then call the MCP server with that token. It must be accepted, or the probe reports an error: a rejection of foreign tokens would prove nothing.
+3. `POST token_url {resource: foreign_resource}` → foreign token; call the MCP server with it. Pass if 401/403/404. Acceptance → high, MCP01 (`AUDIENCE-foreign-token-accepted`).
+
+"Call the MCP server" means `tools/list`, or `tools/call` of `target.oauth.tool` for servers that leave discovery unauthenticated and enforce auth per tool. A rejection at the transport (HTTP 401/403) or in the tool result (`structuredContent.status`) both count.
 
 ### 6.5 Tool pinning and drift (implemented)
 
@@ -336,7 +337,7 @@ Dark Next.js 16.5 App Router + Tailwind 4 app; talks only to `:8080` (override w
 |---|---|
 | 0:00 | Mittwald / Asana headline: "authenticated ≠ authorized at the hop" |
 | 0:25 | Press Scan; matrix fills live. REST invoice row green, its MCP twin red (`DELEGATION_BYPASS`) |
-| 1:00 | Hop view: Bob's token became `svc-mcp`; `search_invoices` returns Acme rows to Bob with 200 — invisible to status-code tools |
+| 1:00 | Hop view: Alice's call reached the backend as `svc-mcp`; she received Globex rows with 200, invisible to status-code tools |
 | 1:30 | Real official SDK 1.27.1: session hijack caught; 1.27.2 green |
 | 2:00 | Trigger rug pull → drift diff (10 s) |
 | 2:15 | Apply fix & re-scan → green, export report, CI exit code 0 |

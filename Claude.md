@@ -7,10 +7,12 @@
 - `docs/SPEC.md`: Full architecture, data models, and demo scenarios. Read before starting new modules.
 - `docs/REQUIREMENTS.md`: Requirement IDs, acceptance criteria, tech stack, file → logic map. Update statuses when a feature lands.
 - `docs/PLAN.md`: Phase plan and checkboxes. Tick items as they are committed.
-- `fixtures/py-sdk-session/` (Phase 5): official Python SDK CVE fixture.
+- `fixtures/py-sdk-session/`: CVE-2026-52869 fixture on the official Python SDK (`fetch-wheels.sh` once, then `verify.sh`).
+- `scripts/`: `demo.sh start|check|stop` (end-to-end preflight) and `record-demo.mjs` (backup video).
+- `docs/DEMO.md` is the presenter's private talk track: git-ignored, never commit it.
 
 ## Commands (Run before marking any task done)
-- Go engine: `cd engine && go test -count=1 -race ./... && go build ./...` (`-count=1` matters: some tests read `../sandbox/*` files, and Go's test cache doesn't notice when those change)
+- Go engine: `cd engine && go vet ./... && go test -count=1 -race ./... && go build ./...` (`-count=1` matters: some tests read `../sandbox/*` files, and Go's test cache doesn't notice when those change)
 - Dashboard: `cd dashboard && npm test && npm run typecheck && npm run build`
 - Sandbox: `cd sandbox && npm run build && npm run smoke`
 

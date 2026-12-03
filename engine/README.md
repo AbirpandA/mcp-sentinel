@@ -100,7 +100,8 @@ Findings carry `evidence` (foreign row ids, identity hop chain) that the Markdow
 
 ## Roadmap
 
-- **Phase 5:** catch CVE-2026-52869 in the unmodified official Python SDK (1.27.1 red, 1.27.2 green).
-- **Phase 6:** the dashboard.
+- stdio transport for MCP servers that run locally.
+- Drafting a starting `roles.yaml` from an OpenAPI spec.
+- A ready-made GitHub Action (see the CI example in the root README).
 
 See [docs/PLAN.md](../docs/PLAN.md) for details and status.
