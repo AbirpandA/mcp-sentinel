@@ -95,7 +95,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 | **REST ↔ MCP parity** (`DELEGATION_BYPASS`) | An MCP tool gives a role access that the backing REST endpoint denies (confused deputy) | MCP01, MCP07 | 🗓 Phase 4 |
 | **Session-binding probe** | A user's MCP session ID replayed with another user's token is accepted (CVE-2026-52869 class) | MCP07 | 🗓 Phase 4 |
 | **Token audience probe** | Tokens issued for a different resource are accepted; missing RFC 9728 protected-resource metadata | MCP01 | 🗓 Phase 4 |
-| **Destructive tool safety** | MCP tools marked destructive or not read-only are never called unless the policy says `unsafe: true` | n/a (safety) | 🗓 Phase 2 |
+| **Destructive tool safety** | MCP tools not declared read-only are never called unless the policy says `unsafe: true` | n/a (safety) | ✅ Done |
 
 ---
 

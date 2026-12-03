@@ -66,7 +66,7 @@ Sentinel **calls the target as each role**, through REST and MCP, and judges res
 
 1. `policy.Load` + `openapi.Load`.
 2. `mcp.Client.Connect` as `mcp.pin_with_role` → `ListTools`.
-3. `planner.Build` → explicit rules, `auto-*` rules, coverage notes; skips unsafe REST methods and (P2) destructive MCP tools unless `unsafe: true`; (P4) validates `parity_with` links.
+3. `planner.Build` → explicit rules, `auto-*` rules, coverage notes; skips unsafe REST methods and MCP tools not annotated `readOnlyHint: true` unless `unsafe: true`; (P4) validates `parity_with` links.
 4. In parallel:
    - `inspector.Inspect` (pin / drift / new / removed) + `inspector.Hygiene` (poisoning, hints).
    - `matrix.Runner.Run` (bounded pool, rate limit, one MCP session per role) → `matrix.Evaluate` per rule. (P2: cells emitted per rule as soon as it finishes.)

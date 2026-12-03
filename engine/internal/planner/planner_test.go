@@ -70,7 +70,7 @@ func testOps() []openapi.Operation {
 }
 
 func testTools() []mcp.Tool {
-	return []mcp.Tool{{Name: "whoami"}, {Name: "list_employees"}}
+	return []mcp.Tool{{Name: "whoami", Annotations: []byte(`{"readOnlyHint":true}`)}, {Name: "list_employees"}}
 }
 
 func ruleIDs(rs []policy.Rule) []string {
@@ -209,5 +209,62 @@ func TestBuildWithoutMCPOrSpec(t *testing.T) {
 	}
 	if len(plan.Findings) != 0 {
 		t.Errorf("no spec and no tools should give no coverage findings, got %v", plan.Findings)
+	}
+}
+
+func TestBuildGatesMCPToolsThatMayChangeState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "roles.yaml")
+	body := `
+roles:
+  admin: { auth: { type: bearer, token: a } }
+rules:
+  - { id: ro,           resource: { kind: mcp_tool, name: read_only },   expect: { admin: allow } }
+  - { id: destructive,  resource: { kind: mcp_tool, name: destructive }, expect: { admin: allow } }
+  - { id: writer,       resource: { kind: mcp_tool, name: writer },      expect: { admin: allow } }
+  - { id: unannotated,  resource: { kind: mcp_tool, name: unannotated }, expect: { admin: allow } }
+  - { id: destructive-ok, resource: { kind: mcp_tool, name: destructive }, expect: { admin: allow }, unsafe: true }
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := policy.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []mcp.Tool{
+		{Name: "read_only", Annotations: []byte(`{"readOnlyHint":true}`)},
+		{Name: "destructive", Annotations: []byte(`{"readOnlyHint":false,"destructiveHint":true}`)},
+		{Name: "writer", Annotations: []byte(`{"readOnlyHint":false,"destructiveHint":false}`)},
+		{Name: "unannotated"}, // MCP spec defaults: readOnlyHint=false, destructiveHint=true
+	}
+	plan, err := Build(p, nil, tools, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ruleIDs(plan.Rules), ","); got != "ro,destructive-ok" {
+		t.Errorf("rules = %s, want ro,destructive-ok", got)
+	}
+	for _, id := range []string{"destructive", "writer", "unannotated"} {
+		f, ok := findingByID(plan.Findings, "COVERAGE-unsafe-tool-"+id)
+		if !ok {
+			t.Errorf("missing info note for gated rule %s", id)
+			continue
+		}
+		if f.Severity != model.Info || !strings.Contains(f.Observed, "unsafe: true") {
+			t.Errorf("%s: %+v", id, f)
+		}
+		var skipped bool
+		for _, s := range plan.Skipped {
+			skipped = skipped || strings.HasPrefix(s, "rule "+id+":")
+		}
+		if !skipped {
+			t.Errorf("rule %s not listed in Skipped: %q", id, plan.Skipped)
+		}
+	}
+	// A gated rule still counts as covering its tool: no "uncovered tool" note.
+	for _, name := range []string{"destructive", "writer", "unannotated"} {
+		if _, ok := findingByID(plan.Findings, "COVERAGE-tool-"+name); ok {
+			t.Errorf("tool %s reported as uncovered", name)
+		}
 	}
 }

@@ -130,6 +130,7 @@ rules:
     title: MCP tool delete_employee is admin only (simulated, no state change)
     resource: { kind: mcp_tool, name: delete_employee, arguments: { employee_id: emp-02 } }
     expect: { admin: allow, user_a: deny, user_b: deny, unauthenticated: deny }
+    unsafe: true                        # destructiveHint tool; the sandbox only simulates the delete
     severity: critical
     owasp_mcp_id: MCP02
 

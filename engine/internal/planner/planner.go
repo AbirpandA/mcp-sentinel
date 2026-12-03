@@ -4,6 +4,7 @@
 package planner
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/AbirpandA/mcp-sentinel/engine/internal/mcp"
@@ -27,9 +28,9 @@ func Build(p *policy.Policy, ops []openapi.Operation, tools []mcp.Tool, haveMCP 
 	for _, op := range ops {
 		specOps[op.Key()] = op
 	}
-	liveTools := map[string]bool{}
+	liveTools := map[string]mcp.Tool{}
 	for _, t := range tools {
-		liveTools[t.Name] = true
+		liveTools[t.Name] = t
 	}
 
 	coveredOps := map[string]bool{}
@@ -61,7 +62,21 @@ func Build(p *policy.Policy, ops []openapi.Operation, tools []mcp.Tool, haveMCP 
 				continue
 			}
 			coveredTools[r.Resource.Name] = true
-			if !liveTools[r.Resource.Name] {
+			tool, live := liveTools[r.Resource.Name]
+			if live && !r.Unsafe && !isReadOnly(tool) {
+				plan.Skipped = append(plan.Skipped, fmt.Sprintf("rule %s: MCP tool %s is not declared read-only; set unsafe: true to call it", r.ID, tool.Name))
+				plan.Findings = append(plan.Findings, model.Finding{
+					ID: "COVERAGE-unsafe-tool-" + r.ID, Severity: model.Info, OwaspMcpID: "MCP02",
+					Category: model.CatCoverage, RuleID: r.ID, Resource: r.Resource.Label(),
+					Title:    "MCP tool not called because it may change state",
+					Expected: "Only tools annotated readOnlyHint: true are called without explicit consent",
+					Observed: fmt.Sprintf("%s lacks readOnlyHint: true (MCP defaults treat it as destructive); rule not run. Set unsafe: true on rule %s to call it against a test environment", tool.Name, r.ID),
+					RemediationSnippet: remediate.DestructiveHint(tool.Name) +
+						"\n# Or, if calling it is safe in your test environment, add `unsafe: true` to rule " + r.ID + " in roles.yaml.",
+				})
+				continue
+			}
+			if !live {
 				plan.Findings = append(plan.Findings, model.Finding{
 					ID: "COVERAGE-missing-tool-" + r.ID, Severity: model.Medium, OwaspMcpID: "MCP03",
 					Category: model.CatCoverage, RuleID: r.ID, Resource: r.Resource.Label(),
@@ -160,4 +175,18 @@ func generate(p *policy.Policy, op openapi.Operation) (policy.Rule, bool) {
 		OwaspMcpID: owasp,
 		Generated:  true,
 	}, true
+}
+
+// isReadOnly reports whether a tool declares readOnlyHint: true. Per the MCP
+// spec, missing annotations default to readOnlyHint=false and
+// destructiveHint=true, so anything else may change state and is only called
+// when the rule opts in with unsafe: true (mirroring safe HTTP methods).
+func isReadOnly(t mcp.Tool) bool {
+	var a struct {
+		ReadOnlyHint *bool `json:"readOnlyHint"`
+	}
+	if len(t.Annotations) == 0 || json.Unmarshal(t.Annotations, &a) != nil {
+		return false
+	}
+	return a.ReadOnlyHint != nil && *a.ReadOnlyHint
 }

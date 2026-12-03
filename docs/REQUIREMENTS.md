@@ -67,7 +67,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-INT-4 | Report new and removed tools | `NEW` / `REMOVED` statuses with findings | ✅ |
 | FR-INT-5 | Detect tool poisoning: instruction-like patterns in descriptions | Configurable regexes; match → `TOOL_POISONING` | ✅ |
 | FR-INT-6 | Hygiene: state-changing tools must set `destructiveHint` | Missing hint → `HYGIENE` finding | ✅ |
-| FR-INT-7 | Never call MCP tools marked `destructiveHint:true` or `readOnlyHint:false` unless the rule has `unsafe: true` | Such rules are skipped with an info note; test proves no call is made | 🗓 P2 |
+| FR-INT-7 | Only call MCP tools that declare `readOnlyHint: true` unless the rule has `unsafe: true` (MCP defaults treat unannotated tools as destructive) | Such rules are skipped with a `COVERAGE-unsafe-tool-*` info note and never called | ✅ |
 | FR-INT-8 | Re-pin current manifest on request | `--repin` (CLI) and re-pin button/API (dashboard) replace baselines | ✅ CLI · 🗓 P6 UI |
 
 ### 2.3 FR-MAT — Role permission matrix
@@ -160,7 +160,7 @@ Common sandbox requirements:
 | NFR-2 Deterministic | No LLM or randomness in verdicts | Same target state → identical findings and score |
 | NFR-3 Local only | Engine API and sandbox bind `127.0.0.1` | Not reachable from another machine |
 | NFR-4 Never falsely green | Errors produce `ERROR` cells and `INCOMPLETE` grade | Stopped target → exit `2` |
-| NFR-5 Safe by default | Unsafe REST methods and destructive MCP tools run only with `unsafe: true`; no redirects followed | Unit tests |
+| NFR-5 Safe by default | Unsafe REST methods and MCP tools not declared read-only run only with `unsafe: true`; no redirects followed | Unit tests |
 | NFR-6 Bounded load | Concurrency and rate limit configurable (defaults 8 / 50 rps); per-request timeout (default 5 s) | Flags honoured |
 | NFR-7 Performance | Full sandbox scan completes in < 10 s; first matrix cell on dashboard < 1 s after Scan | Current CLI: ~1 s |
 | NFR-8 Decoupled | Engine and dashboard communicate only via JSON REST + SSE | No shared code imports |
