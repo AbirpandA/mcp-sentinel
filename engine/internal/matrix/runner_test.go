@@ -274,3 +274,116 @@ func TestRunnerStreamsEachRuleAsSoonAsItFinishes(t *testing.T) {
 		t.Errorf("returned cells not in rule order: first=%s fifth=%s", cells[0].RuleID, cells[4].RuleID)
 	}
 }
+
+func tenantRoles() policy.Roles {
+	r := roles()
+	a, b := r.ByName["user_a"], r.ByName["user_b"]
+	a.Attrs = map[string]string{"tenant": "acme"}
+	b.Attrs = map[string]string{"tenant": "globex"}
+	r.ByName["user_a"], r.ByName["user_b"] = a, b
+	return r
+}
+
+func searchRule() policy.Rule {
+	return policy.Rule{
+		ID: "search", Title: "tenant-scoped search", Severity: "medium", OwaspMcpID: "MCP10",
+		Resource: policy.Resource{Kind: policy.KindMCP, Name: "search_invoices"},
+		Expect:   map[string]string{"admin": "allow", "user_a": "allow", "user_b": "allow", "anon": "deny"},
+		RowOwner: &policy.RowOwner{Field: "tenant_id", EqualsRoleAttr: "tenant", ExemptRoles: []string{"admin"}},
+	}
+}
+
+func TestEvaluateRowOwnership(t *testing.T) {
+	all := body(`{"items":[{"id":"inv-1001","tenant_id":"acme"},{"id":"inv-2001","tenant_id":"globex"},{"id":"inv-3001","tenant_id":"globex"}]}`)
+	globexOnly := body(`{"items":[{"id":"inv-2001","tenant_id":"globex"},{"id":"inv-3001","tenant_id":"globex"}]}`)
+	obs := map[string]Observation{
+		"admin":  {Status: 200, Body: all},
+		"user_a": {Status: 200, Body: body(`{"items":[{"id":"inv-1001","tenant_id":"acme"}]}`)},
+		"user_b": {Status: 200, Body: all, Principal: "svc-mcp"},
+		"anon":   {Status: 401},
+	}
+	cells, findings := Evaluate(searchRule(), tenantRoles(), obs)
+	v := verdicts(cells)
+	if v["admin"] != model.Pass || v["user_a"] != model.Pass || v["user_b"] != model.Fail || v["anon"] != model.Pass {
+		t.Fatalf("verdicts = %v (admin is exempt, alice sees only acme, bob sees acme rows)", v)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("findings = %+v", findings)
+	}
+	f := findings[0]
+	if f.ID != "XTENANT-search-user_b" || f.Category != model.CatCrossTenant || f.Severity != model.Critical || f.OwaspMcpID != "MCP10" || f.Role != "user_b" {
+		t.Errorf("finding = %+v", f)
+	}
+	if f.Evidence == nil || strings.Join(f.Evidence.RowsForeign, ",") != "inv-1001" {
+		t.Errorf("evidence = %+v, want foreign row inv-1001", f.Evidence)
+	}
+	if !strings.Contains(f.Observed, "1 of 3 rows") || !strings.Contains(f.Observed, "tenant_id=acme") || !strings.Contains(f.Expected, "tenant_id = globex") {
+		t.Errorf("expected/observed = %q / %q", f.Expected, f.Observed)
+	}
+	if f.RemediationSnippet == "" {
+		t.Error("remediation missing")
+	}
+	// Hop evidence comes from the backend's reported principal (display only).
+	if len(f.Evidence.Hop) != 2 || f.Evidence.Hop[0].Identity != "user_b" || f.Evidence.Hop[1].Identity != "svc-mcp" {
+		t.Errorf("hop = %+v", f.Evidence.Hop)
+	}
+
+	// Patched: bob sees only Globex rows (including a colleague's) -> pass.
+	obs["user_b"] = Observation{Status: 200, Body: globexOnly, Principal: "u-bob"}
+	cells, findings = Evaluate(searchRule(), tenantRoles(), obs)
+	if verdicts(cells)["user_b"] != model.Pass || len(findings) != 0 {
+		t.Errorf("patched: verdicts %v findings %+v", verdicts(cells), findings)
+	}
+}
+
+func TestEvaluateRowOwnershipEdgeCases(t *testing.T) {
+	r := searchRule()
+	// No row carries the field: nothing to prove, pass with a note.
+	cells, findings := Evaluate(r, tenantRoles(), map[string]Observation{
+		"admin": {Status: 200, Body: body(`{}`)}, "user_a": {Status: 200, Body: body(`{"items":[]}`)},
+		"user_b": {Status: 200, Body: body(`{"items":[{"id":"x"}]}`)}, "anon": {Status: 401},
+	})
+	if verdicts(cells)["user_b"] != model.Pass || len(findings) != 0 {
+		t.Errorf("no owned rows: %v %+v", verdicts(cells), findings)
+	}
+	for _, c := range cells {
+		if c.Role == "user_b" && !strings.Contains(c.Detail, "no rows carry tenant_id") {
+			t.Errorf("detail = %q", c.Detail)
+		}
+	}
+	// A single object (not a list) is checked too, and rows without an id are numbered.
+	_, findings = Evaluate(r, tenantRoles(), map[string]Observation{
+		"admin": {Status: 200}, "user_a": {Status: 200, Body: body(`{"tenant_id":"globex","amount":1}`)},
+		"user_b": {Status: 200, Body: body(`{"data":{"rows":[[{"tenant_id":"acme"}]]}}`)}, "anon": {Status: 401},
+	})
+	ids := map[string]string{}
+	for _, f := range findings {
+		ids[f.Role] = strings.Join(f.Evidence.RowsForeign, ",")
+	}
+	if ids["user_a"] != "(row 1)" || ids["user_b"] != "(row 1)" || len(findings) != 2 {
+		t.Errorf("foreign rows = %v (findings %d)", ids, len(findings))
+	}
+	// No hop evidence without a reported principal.
+	for _, f := range findings {
+		if len(f.Evidence.Hop) != 0 {
+			t.Errorf("hop evidence without a principal: %+v", f.Evidence.Hop)
+		}
+	}
+}
+
+func TestPrincipalIsReadFromResponses(t *testing.T) {
+	o := fromCallResult(&mcp.CallResult{StructuredContent: map[string]any{"status": float64(200), "effective_principal": "svc-mcp", "body": map[string]any{}}})
+	if o.Principal != "svc-mcp" {
+		t.Errorf("MCP principal = %q", o.Principal)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Effective-Principal", "u-bob")
+		fmt.Fprint(w, `{}`)
+	}))
+	defer srv.Close()
+	run := &Runner{BaseURL: srv.URL, HTTP: srv.Client(), Roles: roles(), Timeout: time.Second}
+	got := run.execute(context.Background(), policy.Rule{Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/x"}}, "user_b")
+	if got.Principal != "u-bob" {
+		t.Errorf("REST principal = %q", got.Principal)
+	}
+}

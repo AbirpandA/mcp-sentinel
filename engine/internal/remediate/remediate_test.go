@@ -143,3 +143,18 @@ func TestExpressPath(t *testing.T) {
 		}
 	}
 }
+
+func TestCrossTenantNamesTheScope(t *testing.T) {
+	mcpRule := policy.Rule{ID: "m", Resource: policy.Resource{Kind: policy.KindMCP, Name: "search_invoices"}}
+	got := CrossTenant(mcpRule, "tenant_id", "tenant")
+	for _, want := range []string{"MCP tool search_invoices", "tenant_id: caller.tenant", "RFC 8693", "never with a shared service account"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("MCP snippet missing %q:\n%s", want, got)
+		}
+	}
+	restRule := policy.Rule{ID: "r", RemediationHint: "Scope by tenant.", Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/api/invoices/search"}}
+	got = CrossTenant(restRule, "tenant_id", "tenant")
+	if !strings.HasPrefix(got, "// Policy hint: Scope by tenant.") || !strings.Contains(got, "GET /api/invoices/search") {
+		t.Errorf("REST snippet:\n%s", got)
+	}
+}

@@ -46,7 +46,25 @@ const (
 	CatToolPoisoning  = "TOOL_POISONING"
 	CatHygiene        = "HYGIENE"
 	CatCoverage       = "COVERAGE"
+	// Identity-hop categories.
+	CatCrossTenant   = "CROSS_TENANT_LEAK" // rows owned by another tenant/user returned (even with 200)
+	CatDelegation    = "DELEGATION_BYPASS" // MCP tool grants more than the REST endpoint it wraps
+	CatSessionHijack = "SESSION_HIJACK"    // a session id works with another user's credentials
+	CatTokenAudience = "TOKEN_AUDIENCE"    // token minted for another resource accepted, or no RFC 9728 metadata
 )
+
+// HopStep is one hop of a request and the identity seen there. Display
+// evidence only (from the target's own reporting); never used for verdicts.
+type HopStep struct {
+	Hop      string `json:"hop"`
+	Identity string `json:"identity"`
+}
+
+// Evidence is extra, structured proof attached to identity findings.
+type Evidence struct {
+	RowsForeign []string  `json:"rows_foreign,omitempty"` // ids of rows that belong to someone else
+	Hop         []HopStep `json:"hop,omitempty"`
+}
 
 // Change is one field-level difference between a pinned and a live tool definition.
 type Change struct {
@@ -58,18 +76,19 @@ type Change struct {
 // Finding is the unit the dashboard renders. id, severity, owasp_mcp_id,
 // expected, observed and remediation_snippet are always populated.
 type Finding struct {
-	ID                 string   `json:"id"`
-	Severity           Severity `json:"severity"`
-	OwaspMcpID         string   `json:"owasp_mcp_id"`
-	Category           string   `json:"category"`
-	Title              string   `json:"title"`
-	Resource           string   `json:"resource"`
-	Role               string   `json:"role,omitempty"`
-	RuleID             string   `json:"rule_id,omitempty"`
-	Expected           string   `json:"expected"`
-	Observed           string   `json:"observed"`
-	RemediationSnippet string   `json:"remediation_snippet"`
-	Diff               []Change `json:"diff,omitempty"`
+	ID                 string    `json:"id"`
+	Severity           Severity  `json:"severity"`
+	OwaspMcpID         string    `json:"owasp_mcp_id"`
+	Category           string    `json:"category"`
+	Title              string    `json:"title"`
+	Resource           string    `json:"resource"`
+	Role               string    `json:"role,omitempty"`
+	RuleID             string    `json:"rule_id,omitempty"`
+	Expected           string    `json:"expected"`
+	Observed           string    `json:"observed"`
+	RemediationSnippet string    `json:"remediation_snippet"`
+	Diff               []Change  `json:"diff,omitempty"`
+	Evidence           *Evidence `json:"evidence,omitempty"`
 }
 
 type CellVerdict string

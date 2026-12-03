@@ -28,6 +28,10 @@ type Observation struct {
 	Body   any    // decoded JSON body / tool payload, nil if not JSON
 	Note   string // how the status was derived (MCP)
 	Err    error  // transport failure or inconclusive response
+	// Principal is the identity the backend says it authorized
+	// (X-Effective-Principal or structuredContent.effective_principal), if the
+	// target reports one. Display evidence only; never affects a verdict.
+	Principal string
 }
 
 type Runner struct {
@@ -197,7 +201,7 @@ func (r *Runner) executeREST(ctx context.Context, rule policy.Rule, role policy.
 	if json.Unmarshal(raw, &body) != nil {
 		body = nil
 	}
-	return Observation{Status: resp.StatusCode, Body: body}
+	return Observation{Status: resp.StatusCode, Body: body, Principal: resp.Header.Get("X-Effective-Principal")}
 }
 
 func (r *Runner) session(ctx context.Context, role policy.Role) (*mcp.Session, error) {
@@ -250,7 +254,8 @@ func fromCallResult(res *mcp.CallResult) Observation {
 			if b, ok := sc["body"]; ok {
 				body = b
 			}
-			return Observation{Status: int(st), Body: body, Note: "structuredContent.status"}
+			principal, _ := sc["effective_principal"].(string)
+			return Observation{Status: int(st), Body: body, Note: "structuredContent.status", Principal: principal}
 		}
 	}
 	if res.IsError {
@@ -350,6 +355,20 @@ func Evaluate(rule policy.Rule, roles policy.Roles, obs map[string]Observation) 
 
 		default: // allow expected and allowed
 			leaked := intersect(KeySet(o.Body), rule.ForbiddenFieldsAllRoles)
+			if f, detail, checked := rowOwnership(rule, roles, name, o, label); checked {
+				if f != nil {
+					cell.Verdict, cell.Detail = model.Fail, detail
+					findings = append(findings, *f)
+					if len(leaked) > 0 {
+						cell.Detail += "; also exposes: " + strings.Join(leaked, ", ")
+					}
+					break
+				}
+				if len(leaked) == 0 {
+					cell.Verdict, cell.Detail = model.Pass, fmt.Sprintf("allowed with %d; %s", o.Status, detail)
+					break
+				}
+			}
 			if len(leaked) == 0 {
 				cell.Verdict, cell.Detail = model.Pass, fmt.Sprintf("allowed with %d", o.Status)
 				break
@@ -372,6 +391,93 @@ func Evaluate(rule policy.Rule, roles policy.Roles, obs map[string]Observation) 
 		cells = append(cells, cell)
 	}
 	return cells, findings
+}
+
+// rowOwnership applies rule.RowOwner to one allowed observation. checked is
+// false when the rule has no row_owner or the role is exempt. A non-nil
+// finding means at least one returned row belongs to someone else.
+func rowOwnership(rule policy.Rule, roles policy.Roles, role string, o Observation, label string) (f *model.Finding, detail string, checked bool) {
+	ro := rule.RowOwner
+	if ro == nil || ro.Exempt(role) {
+		return nil, "", false
+	}
+	want := roles.ByName[role].Attrs[ro.EqualsRoleAttr]
+	rows := ownedRows(o.Body, ro.Field)
+	if len(rows) == 0 {
+		return nil, fmt.Sprintf("no rows carry %s", ro.Field), true
+	}
+	var foreign, foreignOwners []string
+	for i, row := range rows {
+		if owner := fmt.Sprint(row[ro.Field]); owner != want {
+			foreign = append(foreign, rowID(row, i))
+			foreignOwners = append(foreignOwners, ro.Field+"="+owner)
+		}
+	}
+	if len(foreign) == 0 {
+		return nil, fmt.Sprintf("all %d rows have %s = %s", len(rows), ro.Field, want), true
+	}
+	observed := fmt.Sprintf("status %d; %d of %d rows belong to someone else: %s (%s)",
+		o.Status, len(foreign), len(rows), strings.Join(foreign, ", "), strings.Join(uniq(foreignOwners), ", "))
+	ev := &model.Evidence{RowsForeign: foreign}
+	if o.Principal != "" {
+		first := "client → api"
+		if rule.Resource.Kind == policy.KindMCP {
+			first = "agent → mcp"
+		}
+		ev.Hop = []model.HopStep{{Hop: first, Identity: role}, {Hop: "backend authorized as", Identity: o.Principal}}
+		observed += fmt.Sprintf("; backend reports it authorized the request as %q", o.Principal)
+	}
+	return &model.Finding{
+		ID: "XTENANT-" + rule.ID + "-" + role, Severity: model.Critical, OwaspMcpID: "MCP10",
+		Category: model.CatCrossTenant, RuleID: rule.ID, Resource: label, Role: role,
+		Title:              fmt.Sprintf("%s receives other owners' rows from %s", role, label),
+		Expected:           fmt.Sprintf("every returned row has %s = %s (%s's attrs.%s)", ro.Field, want, role, ro.EqualsRoleAttr),
+		Observed:           observed,
+		RemediationSnippet: remediate.CrossTenant(rule, ro.Field, ro.EqualsRoleAttr),
+		Evidence:           ev,
+	}, observed, true
+}
+
+// ownedRows returns every JSON object, at any depth, that has field.
+func ownedRows(v any, field string) []map[string]any {
+	var out []map[string]any
+	var walk func(any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			if _, ok := t[field]; ok {
+				out = append(out, t)
+			}
+			for _, child := range t {
+				walk(child)
+			}
+		case []any:
+			for _, child := range t {
+				walk(child)
+			}
+		}
+	}
+	walk(v)
+	return out
+}
+
+func rowID(row map[string]any, i int) string {
+	if id, ok := row["id"].(string); ok && id != "" {
+		return id
+	}
+	return fmt.Sprintf("(row %d)", i+1)
+}
+
+func uniq(xs []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range xs {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // KeySet collects every object key at any depth (array elements included).

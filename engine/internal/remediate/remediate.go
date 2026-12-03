@@ -110,6 +110,23 @@ router.%s(%q, requireRole(%s), handler);`, method, path, quoteList(levels))
 	}
 }
 
+// CrossTenant fixes a resource that returns rows owned by other tenants/users.
+func CrossTenant(rule policy.Rule, field, attr string) string {
+	where := "the query behind " + rule.Resource.Label()
+	if rule.Resource.Kind == policy.KindMCP {
+		where = "the backend call made by MCP tool " + rule.Resource.Name
+	}
+	return hint(rule) + fmt.Sprintf(`// Scope %s to the caller. Filter in the data layer,
+// not after the fact, and derive the scope from the authenticated identity,
+// never from a request parameter.
+const rows = await repo.find({
+  ...filters,
+  %s: caller.%s,          // e.g. the caller's tenant
+});
+// If an MCP server wraps this API, it must call it *as the user*
+// (exchange the user's token, RFC 8693), never with a shared service account.`, where, field, attr)
+}
+
 // LeakAllowed fixes sensitive fields returned to a role that may call the resource.
 func LeakAllowed(rule policy.Rule, fields []string) string {
 	return hint(rule) + fmt.Sprintf(`// Return an explicit allow-list projection instead of the raw record
