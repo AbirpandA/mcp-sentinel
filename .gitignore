@@ -1,2 +1,25 @@
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Dependencies, builds, logs and coverage (modules also have their own .gitignore)
+node_modules/
+*.log
+coverage/
+*.db
+*.db-wal
+*.db-shm
+
+# Demo runtime files (pids, logs, demo database, backup video)
 .demo/
+
+# The presenter's private talk track
 docs/DEMO.md
