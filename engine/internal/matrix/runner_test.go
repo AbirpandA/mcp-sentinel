@@ -3,6 +3,7 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -385,5 +386,114 @@ func TestPrincipalIsReadFromResponses(t *testing.T) {
 	got := run.execute(context.Background(), policy.Rule{Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/x"}}, "user_b")
 	if got.Principal != "u-bob" {
 		t.Errorf("REST principal = %q", got.Principal)
+	}
+}
+
+func parityRules() (mcpRule, restRule policy.Rule) {
+	all := map[string]string{"admin": "allow", "user_a": "allow", "user_b": "allow", "anon": "deny"}
+	restRule = policy.Rule{ID: "rest-list", Severity: "high", OwaspMcpID: "MCP07",
+		Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/invoices"}, Expect: all}
+	mcpRule = policy.Rule{ID: "mcp-list", Severity: "high", OwaspMcpID: "MCP07", ParityWith: "rest-list",
+		Resource: policy.Resource{Kind: policy.KindMCP, Name: "list_invoices"}, Expect: all}
+	return
+}
+
+func TestParity(t *testing.T) {
+	mcpRule, restRule := parityRules()
+	own := body(`{"items":[{"id":"inv-2001"}]}`)
+	everything := body(`{"items":[{"id":"inv-1001"},{"id":"inv-1002"},{"id":"inv-2001"},{"id":"inv-3001"}]}`)
+
+	cases := []struct {
+		name       string
+		rest, mcp  Observation
+		wantFind   bool
+		wantInText string
+		wantRows   string
+	}{
+		{"same rows: fine", Observation{Status: 200, Body: own}, Observation{Status: 200, Body: own}, false, "", ""},
+		{"MCP returns rows REST filtered", Observation{Status: 200, Body: own}, Observation{Status: 200, Body: everything, Principal: "svc-mcp"}, true, "3 rows that GET /invoices did not return", "inv-1001,inv-1002,inv-3001"},
+		{"REST denies, MCP allows", Observation{Status: 403}, Observation{Status: 200, Body: own}, true, "GET /invoices denied it (403)", ""},
+		{"both deny: fine", Observation{Status: 403}, Observation{Status: 401}, false, "", ""},
+		{"MCP stricter than REST: fine", Observation{Status: 200, Body: everything}, Observation{Status: 200, Body: own}, false, "", ""},
+		{"errors are not judged", Observation{Err: errors.New("boom")}, Observation{Status: 200, Body: own}, false, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := Parity(mcpRule, restRule, roles(), map[string]Observation{"user_b": tc.mcp}, map[string]Observation{"user_b": tc.rest})
+			if (len(fs) == 1) != tc.wantFind || len(fs) > 1 {
+				t.Fatalf("findings = %+v, want finding=%v", fs, tc.wantFind)
+			}
+			if !tc.wantFind {
+				return
+			}
+			f := fs[0]
+			if f.ID != "DELEGATION-mcp-list-user_b" || f.Category != model.CatDelegation || f.Severity != model.Critical || f.OwaspMcpID != "MCP01" || f.RuleID != "mcp-list" {
+				t.Errorf("finding = %+v", f)
+			}
+			if !strings.Contains(f.Observed, tc.wantInText) {
+				t.Errorf("observed = %q, want %q", f.Observed, tc.wantInText)
+			}
+			if tc.wantRows != "" && (f.Evidence == nil || strings.Join(f.Evidence.RowsForeign, ",") != tc.wantRows) {
+				t.Errorf("evidence = %+v", f.Evidence)
+			}
+			if f.Expected == "" || !strings.Contains(f.RemediationSnippet, "rest-list") {
+				t.Errorf("expected/remediation = %q / %q", f.Expected, f.RemediationSnippet)
+			}
+		})
+	}
+}
+
+// End to end: a confused-deputy MCP tool returns every invoice while the
+// REST endpoint it wraps correctly returns only the caller's.
+func TestRunnerReportsDelegationBypass(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /invoices", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "":
+			w.WriteHeader(401)
+		case "Bearer b":
+			fmt.Fprint(w, `{"items":[{"id":"inv-2001"}]}`)
+		case "Bearer a":
+			fmt.Fprint(w, `{"items":[{"id":"inv-1001"}]}`)
+		default:
+			fmt.Fprint(w, `{"items":[{"id":"inv-1001"},{"id":"inv-2001"}]}`)
+		}
+	})
+	mux.HandleFunc("POST /mcp", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"f","version":"1"}}}`, req.ID)
+		case "notifications/initialized":
+			w.WriteHeader(202)
+		case "tools/call":
+			if r.Header.Get("Authorization") == "" {
+				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":{"status":401}}}`, req.ID)
+				return
+			}
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":{"status":200,"effective_principal":"svc-mcp","body":{"items":[{"id":"inv-1001"},{"id":"inv-2001"}]}}}}`, req.ID)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	mcpRule, restRule := parityRules()
+	r := &Runner{BaseURL: srv.URL, HTTP: srv.Client(), MCP: mcp.NewClient(srv.URL+"/mcp", srv.Client()), Roles: roles(), Concurrency: 4, Timeout: 2 * time.Second}
+	cells, findings := r.Run(context.Background(), []policy.Rule{mcpRule, restRule}, nil)
+	if len(cells) != 8 {
+		t.Fatalf("cells = %d", len(cells))
+	}
+	var ids []string
+	for _, f := range findings {
+		ids = append(ids, f.ID)
+	}
+	// user_a and user_b get admin's view through MCP; admin sees the same either way.
+	if strings.Join(ids, ",") != "DELEGATION-mcp-list-user_a,DELEGATION-mcp-list-user_b" {
+		t.Errorf("findings = %v", ids)
 	}
 }

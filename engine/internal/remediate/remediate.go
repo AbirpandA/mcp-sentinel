@@ -127,6 +127,21 @@ const rows = await repo.find({
 // (exchange the user's token, RFC 8693), never with a shared service account.`, where, field, attr)
 }
 
+// Delegation fixes an MCP tool that grants more than the REST rule it wraps.
+func Delegation(mcpRule, restRule policy.Rule) string {
+	return hint(mcpRule) + fmt.Sprintf(`// MCP tool %q must act *as the caller* when it calls %s (rule %s).
+// Wrong: authenticate the agent's user, then call the API with a shared
+// service account; the API then authorizes the service, not the user.
+// Right: exchange the caller's token for one scoped to the API (RFC 8693)
+// and let the API's own authorization decide:
+server.registerTool(%q, toolConfig, async (args, extra) => {
+  const caller = await verifyBearer(extra.authInfo);            // audience = this MCP server
+  if (!caller) return deny(401, "unauthenticated");
+  const apiToken = await exchangeToken(caller.token, API_AUDIENCE); // token for the API, as the user
+  return callApi(%q, apiToken);
+});`, mcpRule.Resource.Name, restRule.Resource.Label(), restRule.ID, mcpRule.Resource.Name, restRule.Resource.Path)
+}
+
 // LeakAllowed fixes sensitive fields returned to a role that may call the resource.
 func LeakAllowed(rule policy.Rule, fields []string) string {
 	return hint(rule) + fmt.Sprintf(`// Return an explicit allow-list projection instead of the raw record

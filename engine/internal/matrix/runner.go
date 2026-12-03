@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -165,7 +166,101 @@ func (r *Runner) Run(ctx context.Context, rules []policy.Rule, onCell func(model
 		cells = append(cells, ruleCells[i]...)
 		findings = append(findings, ruleFindings[i]...)
 	}
+
+	// Cross-rule pass: an MCP tool must not grant more than the REST rule it wraps.
+	index := map[string]int{}
+	for i, rule := range rules {
+		index[rule.ID] = i
+	}
+	for i, rule := range rules {
+		if j, ok := index[rule.ParityWith]; ok && rule.ParityWith != "" {
+			findings = append(findings, Parity(rule, rules[j], r.Roles, obs[i], obs[j])...)
+		}
+	}
 	return cells, findings
+}
+
+// Parity compares an MCP rule with the REST rule it wraps, role by role, and
+// reports DELEGATION_BYPASS when the tool grants more: either REST denied the
+// role and MCP allowed it, or both allowed it but MCP returned rows (by id)
+// that REST didn't. MCP being stricter is fine. Errored calls aren't judged.
+// Pure and deterministic.
+func Parity(mcpRule, restRule policy.Rule, roles policy.Roles, mcpObs, restObs map[string]Observation) []model.Finding {
+	var out []model.Finding
+	restLabel := restRule.Resource.Label()
+	mcpLabel := mcpRule.Resource.Label()
+	for _, role := range roles.Order {
+		m, okM := mcpObs[role]
+		rst, okR := restObs[role]
+		if !okM || !okR || m.Err != nil || rst.Err != nil || !isAllowed(m.Status) {
+			continue
+		}
+		var observed string
+		var extra []string
+		switch {
+		case isDenied(rst.Status):
+			observed = fmt.Sprintf("%s allowed %s (status %d) but %s denied it (%d)", mcpLabel, role, m.Status, restLabel, rst.Status)
+		case isAllowed(rst.Status):
+			restIDs := map[string]bool{}
+			for _, id := range rowIDs(rst.Body) {
+				restIDs[id] = true
+			}
+			for _, id := range rowIDs(m.Body) {
+				if !restIDs[id] {
+					extra = append(extra, id)
+				}
+			}
+			if len(extra) == 0 {
+				continue
+			}
+			observed = fmt.Sprintf("%s returned %d rows that %s did not return to %s: %s", mcpLabel, len(extra), restLabel, role, strings.Join(extra, ", "))
+		default:
+			continue
+		}
+		ev := &model.Evidence{RowsForeign: extra}
+		if m.Principal != "" {
+			ev.Hop = []model.HopStep{{Hop: "agent → mcp", Identity: role}, {Hop: "backend authorized as", Identity: m.Principal}}
+			observed += fmt.Sprintf("; backend reports it authorized the MCP call as %q", m.Principal)
+		}
+		out = append(out, model.Finding{
+			ID: "DELEGATION-" + mcpRule.ID + "-" + role, Severity: model.Critical, OwaspMcpID: "MCP01",
+			Category: model.CatDelegation, RuleID: mcpRule.ID, Resource: mcpLabel, Role: role,
+			Title:              fmt.Sprintf("%s grants %s more than %s does", mcpLabel, role, restLabel),
+			Expected:           fmt.Sprintf("%s returns nothing %s would not return to %s (parity_with: %s)", mcpLabel, restLabel, role, restRule.ID),
+			Observed:           observed,
+			RemediationSnippet: remediate.Delegation(mcpRule, restRule),
+			Evidence:           ev,
+		})
+	}
+	return out
+}
+
+// rowIDs returns the sorted, unique string "id" values of objects at any depth.
+func rowIDs(v any) []string {
+	seen := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			if id, ok := t["id"].(string); ok && id != "" {
+				seen[id] = true
+			}
+			for _, child := range t {
+				walk(child)
+			}
+		case []any:
+			for _, child := range t {
+				walk(child)
+			}
+		}
+	}
+	walk(v)
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (r *Runner) execute(ctx context.Context, rule policy.Rule, roleName string) Observation {

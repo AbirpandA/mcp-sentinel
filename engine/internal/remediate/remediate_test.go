@@ -158,3 +158,14 @@ func TestCrossTenantNamesTheScope(t *testing.T) {
 		t.Errorf("REST snippet:\n%s", got)
 	}
 }
+
+func TestDelegationNamesBothTwins(t *testing.T) {
+	m := policy.Rule{ID: "mcp-list", Resource: policy.Resource{Kind: policy.KindMCP, Name: "list_invoices"}}
+	r := policy.Rule{ID: "rest-list", Resource: policy.Resource{Kind: policy.KindREST, Method: "GET", Path: "/api/invoices"}}
+	got := Delegation(m, r)
+	for _, want := range []string{`"list_invoices"`, "GET /api/invoices", "rule rest-list", "RFC 8693", `callApi("/api/invoices"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+}
