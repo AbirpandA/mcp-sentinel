@@ -237,8 +237,12 @@ func (s *Store) ListScans(ctx context.Context, limit int) ([]ScanSummary, error)
 		return nil, err
 	}
 
+	// Count only the scans being returned, not the whole history.
 	counts, err := s.db.QueryContext(ctx,
-		`SELECT scan_id, severity, COUNT(*) FROM findings WHERE severity != 'info' GROUP BY scan_id, severity`)
+		`SELECT scan_id, severity, COUNT(*) FROM findings
+		 WHERE severity != 'info'
+		   AND scan_id IN (SELECT id FROM scans ORDER BY started_at DESC, id DESC LIMIT ?)
+		 GROUP BY scan_id, severity`, limit)
 	if err != nil {
 		return nil, err
 	}
