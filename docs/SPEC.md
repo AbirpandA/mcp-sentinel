@@ -163,20 +163,28 @@ probes:
 
 ---
 
-## 5. Engine API contract (`audit serve`, Phase 2)
+## 5. Engine API contract (`audit serve`, implemented in Phase 2)
 
-Base URL `http://127.0.0.1:8080`. JSON everywhere. CORS: `http://localhost:3000` only. One scan at a time.
+Start with `audit serve --policy ../sandbox/roles.yaml --sandbox-url http://localhost:4000`. Base URL `http://127.0.0.1:8080`; the server refuses non-loopback `--addr`. JSON everywhere. One scan at a time; the policy and scan options come from the server's flags.
+
+**Origin rules:** CORS allows only `--origin` (default `http://localhost:3000`). A state-changing request (`POST`) carrying any other `Origin` gets `403 origin_not_allowed`, so a website open in your browser can't start scans or flip demo toggles. Requests without `Origin` (curl, CI) are allowed.
 
 | Method & path | Request | Response |
 |---|---|---|
-| `POST /api/scans` | `{ "policy": "../sandbox/roles.yaml", "repin": false }` (optional; defaults from server flags) | `202 { "id": "scan-…" }` · `409 { "error": "scan_running", "id": "…" }` |
-| `GET /api/scans` | `?limit=50` | `200 [ { "id", "started_at", "finished_at", "score", "grade", "finding_counts": {"critical":3,…} } ]` newest first |
-| `GET /api/scans/:id` | — | `200 ScanResult` · `404` |
+| `GET /api/health` | — | `200 { "ok": true, "scan_running": false, "scan_id": "" }` |
+| `POST /api/scans` | optional `{ "repin": true }` to accept the current MCP manifest as the new baseline | `202 { "id": "scan-…" }` · `409 { "error": "scan_running", "id": "…" }` |
+| `GET /api/scans` | `?limit=50` | `200 [ { "id", "status": "running"\|"done", "started_at", "finished_at", "score", "grade", "finding_counts": {"critical":3,…} } ]`, running scan first, then newest first |
+| `GET /api/scans/:id` | — | `200 ScanResult` · `409` while running · `404` |
 | `GET /api/scans/:id/stream` | `Accept: text/event-stream` | SSE (below) |
 | `GET /api/scans/:id/report.md` | — | `200 text/markdown`, `Content-Disposition: attachment` |
-| `GET /api/tools` | — | `200 [ToolReport]` for the policy's MCP URL |
-| `POST /api/tools/repin` | — | `200 [ToolReport]` |
-| `POST /api/demo/rug-pull` · `/patch` · `/reset` · `/vulnerable` | — | Proxies to sandbox `/debug/*`; anything else `404` |
+| `GET /api/tools` | — | `200 [ToolReport]` from the latest saved scan (`[]` before the first scan) |
+| `POST /api/demo/rug-pull` | — | → sandbox `POST /debug/rug-pull` |
+| `POST /api/demo/restore` | — | → sandbox `DELETE /debug/rug-pull` |
+| `POST /api/demo/patch` | — | → sandbox `POST /debug/mode {"mode":"patched"}` |
+| `POST /api/demo/vulnerable` | — | → sandbox `POST /debug/mode {"mode":"vulnerable"}` |
+| `GET /api/demo/state` | — | → sandbox `GET /debug/state` |
+
+The demo routes exist only when `--sandbox-url` is set and are a fixed allowlist: nothing else under `/debug` is reachable. The sandbox's response status and body are passed through; `502 sandbox_unreachable` if it is down.
 
 ### 5.1 SSE stream
 
@@ -197,7 +205,7 @@ event: scan_finished
 data: {"type":"scan_finished","scan_id":"…","message":"30/100 F"}
 ```
 
-On connect the server **replays** all events already recorded for the scan, then streams live ones, then closes after `scan_finished`. Connecting to a finished scan replays everything and closes. A heartbeat comment (`: ping`) every 15 s keeps proxies open.
+On connect to a **running** scan the server sends every event so far, then follows live, and closes after `scan_finished`. A **finished** scan's stream is rebuilt from the saved `ScanResult` in the same order (`scan_started`, `tools_listed`, cells, findings, `scan_finished`) and closes; no separate events table is needed. If a scan can't run at all (bad policy, failed save), the stream carries one `scan_failed` event with the error in `message`, and the next scan can start immediately. A heartbeat comment (`: ping`) every 15 s keeps connections open. Cells arrive per rule as each rule finishes, so slow endpoints don't hold back the matrix.
 
 ### 5.2 Data models
 
@@ -217,7 +225,7 @@ The JSON field names in `engine/internal/model/model.go` **are** the contract (`
 
 ### 5.3 SQLite schema
 
-`scans(id PK, started_at, finished_at, base_url, mcp_url, policy_path, score, grade, result_json)` — `result_json` holds the full `ScanResult` including drift diffs, `findings(scan_id FK, …all Finding fields except diff)`, `matrix_cells(scan_id FK, rule_id, resource, role, expected, status_code, verdict, detail)`, `tool_baselines(target, tool_name, sha256, canonical_json, pinned_at; PK target+tool_name)`. Phase 2 adds `events(scan_id FK, seq, json)` for SSE replay.
+`scans(id PK, started_at, finished_at, base_url, mcp_url, policy_path, score, grade, result_json)` — `result_json` holds the full `ScanResult` including drift diffs, `findings(scan_id FK, …all Finding fields except diff)`, `matrix_cells(scan_id FK, rule_id, resource, role, expected, status_code, verdict, detail)`, `tool_baselines(target, tool_name, sha256, canonical_json, pinned_at; PK target+tool_name)`.
 
 ---
 

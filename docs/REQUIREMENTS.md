@@ -77,7 +77,7 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 | FR-MAT-1 | Run every rule as every role through a bounded, rate-limited worker pool | `--concurrency` and `--rps` respected; one MCP session per role; explicit per-request timeout | ✅ |
 | FR-MAT-2 | Deterministic verdicts: `allow` = 2xx, `deny` = 401/403/404, MCP status from `structuredContent.status` | Any other status or transport error = `ERROR`, never `PASS` | ✅ |
 | FR-MAT-3 | Structural leak detection | Forbidden fields in any response (including 403 bodies) → `DATA_LEAK`; key overlap with an allowed role's response reported in `observed` | ✅ |
-| FR-MAT-4 | Stream results per rule as soon as that rule's jobs finish | Test: fast rule's cells emitted before slow rule's server responds | 🗓 P2 |
+| FR-MAT-4 | Stream results per rule as soon as that rule's jobs finish | Test: fast rule's cells emitted before slow rule's server responds | ✅ |
 | FR-MAT-5 | Row-level ownership | Any returned row whose `row_owner.field` ≠ the caller's attr → `CROSS_TENANT_LEAK`, even on 200; evidence lists offending row IDs | 🗓 P4 |
 | FR-MAT-6 | REST ↔ MCP parity | MCP rule allows a role that its `parity_with` REST rule denies (by observation) → `DELEGATION_BYPASS` | 🗓 P4 |
 | FR-MAT-7 | Never follow redirects | 3xx is recorded, not followed | ✅ |
@@ -110,14 +110,14 @@ Each requirement has an ID, a description, acceptance criteria and a status. IDs
 
 | ID | Endpoint | Acceptance criteria | Status |
 |---|---|---|---|
-| FR-API-1 | `POST /api/scans` | Starts a scan, returns `{id}`; `409` if one is already running | 🗓 P2 |
-| FR-API-2 | `GET /api/scans` | List of past scans (id, time, score, grade, counts), newest first | 🗓 P2 |
-| FR-API-3 | `GET /api/scans/:id` | Full `ScanResult` JSON; `404` for unknown id | 🗓 P2 |
-| FR-API-4 | `GET /api/scans/:id/stream` | SSE: replays stored events then streams live `scan_started`, `tools_listed`, `cell`, `finding`, `scan_finished` | 🗓 P2 |
-| FR-API-5 | `GET /api/scans/:id/report.md` | Markdown report download | 🗓 P2 |
-| FR-API-6 | `GET /api/tools` | Pinned manifest with hashes and status; `POST /api/tools/repin` | 🗓 P2 / P6 |
-| FR-API-7 | `POST /api/demo/{rug-pull,patch,reset}` | Allowlisted proxy to sandbox `/debug`; any other path → `404` | 🗓 P2 |
-| FR-API-8 | Bind `127.0.0.1` only; CORS allows only `http://localhost:3000` | Tested | 🗓 P2 |
+| FR-API-1 | `POST /api/scans` | Starts a scan, returns `202 {id}` immediately; `409` if one is already running; optional `{"repin":true}` | ✅ |
+| FR-API-2 | `GET /api/scans` | Running scan first, then past scans (id, status, time, score, grade, counts), newest first | ✅ |
+| FR-API-3 | `GET /api/scans/:id` | Full `ScanResult` JSON; `409` while running; `404` for unknown id | ✅ |
+| FR-API-4 | `GET /api/scans/:id/stream` | SSE: backlog then live `scan_started`, `tools_listed`, `cell`, `finding`, `scan_finished` (or `scan_failed`); finished scans rebuilt from the store; heartbeats | ✅ |
+| FR-API-5 | `GET /api/scans/:id/report.md` | Markdown report download (`text/markdown`, attachment) | ✅ |
+| FR-API-6 | `GET /api/tools` | Manifest with hashes and status from the latest scan; re-pin via `POST /api/scans {"repin":true}` | ✅ |
+| FR-API-7 | `POST /api/demo/{rug-pull,restore,patch,vulnerable}`, `GET /api/demo/state` | Allowlisted proxy to sandbox `/debug`, only with `--sandbox-url`; any other path → `404` | ✅ |
+| FR-API-8 | Loopback-only `--addr`; CORS allows only the dashboard origin; foreign-origin `POST` → `403` | Tested | ✅ |
 
 ### 2.7 FR-UI — Dashboard ("Control Room", port 3000)
 
@@ -250,22 +250,22 @@ mcp-sentinel/
 
 | Path | Logic it holds | Status |
 |---|---|---|
-| `cmd/audit/main.go` | Cobra CLI: `audit run` flags, wiring, exit codes; (P2) `audit serve` | ✅ / 🗓 |
+| `cmd/audit/main.go` | Cobra CLI: `audit run` (flags, output, exit codes) and `audit serve` (loopback check, graceful shutdown) | ✅ |
 | `internal/policy/policy.go` | `roles.yaml` types and loader (`Load`), rule validation (`ValidateRule`), role headers, path params, `IsSafeMethod` | ✅ |
 | `internal/openapi/openapi.go` | Minimal OpenAPI 3.x reader: operations, `x-required-role`, `x-sentinel-skip`, path examples | ✅ |
 | `internal/mcp/client.go` | Streamable HTTP JSON-RPC client: `Connect`, `ListTools`, `CallTool`, JSON and SSE responses, typed errors | ✅ |
 | `internal/pin/pin.go` | Canonical JSON of a tool (`Canonical`), SHA-256 (`Hash`), field-level structural diff (`Diff`) | ✅ |
-| `internal/planner/planner.go` | `Build`: explicit rules + auto rules from OpenAPI + coverage notes; unsafe gating (REST ✅, MCP 🗓 P2); parity link validation 🗓 P4 | ✅ / 🗓 |
-| `internal/matrix/runner.go` | Worker pool + rate limiter (`Runner.Run`), REST and MCP execution, one session per role, deterministic `Evaluate`, `KeySet` structural comparison; per-rule streaming 🗓 P2; row ownership and parity 🗓 P4 | ✅ / 🗓 |
+| `internal/planner/planner.go` | `Build`: explicit rules + auto rules from OpenAPI + coverage notes; unsafe gating for REST methods and non-read-only MCP tools; parity link validation 🗓 P4 | ✅ / 🗓 |
+| `internal/matrix/runner.go` | Worker pool + rate limiter (`Runner.Run`) streaming each rule's row as it finishes, REST and MCP execution, one session per role, deterministic `Evaluate`, `KeySet` structural comparison; row ownership and parity 🗓 P4 | ✅ / 🗓 |
 | `internal/inspector/inspector.go` | `Inspect`: baseline pinning, drift, new/removed tools; `Hygiene`: poisoning patterns and `destructiveHint` | ✅ |
 | `internal/remediate/remediate.go` | Fix snippets per finding type (`Authz`, `LeakAllowed`, `LeakDenied`, `Mismatch`, `Drift`, `Poisoning`, `DestructiveHint`, `Coverage`, …) | ✅ |
 | `internal/report/score.go` | `Score` (0–100 + grade), `OwaspSummary` | ✅ |
 | `internal/report/table.go` | Terminal output: manifest, matrix, findings tables (`Print`, `SortFindings`) | ✅ |
 | `internal/report/markdown.go` | Markdown report generator (`Markdown`), table/HTML escaping, safe code fences | ✅ |
 | `internal/scan/scan.go` | `Run`: orchestrates load → list tools → plan → inspect + matrix → score → persist; emits `model.Event` via `OnEvent` | ✅ |
-| `internal/store/store.go` | SQLite schema and access: `Open`, `SaveScan`, `Baselines`, `ReplaceBaselines`, `CountScans`; scan listing/loading 🗓 P2 | ✅ / 🗓 |
+| `internal/store/store.go` | SQLite schema and access: `Open`, `SaveScan`, `GetScan`, `ListScans`, `Baselines`, `ReplaceBaselines`, `CountScans` | ✅ |
 | `internal/model/model.go` | Shared types and JSON contract (see §5.2) | ✅ |
-| `internal/api/` | `audit serve` HTTP handlers, SSE broker, scan lock, demo proxy, CORS | 🗓 P2 |
+| `internal/api/api.go` | `audit serve` handlers, SSE hub (backlog + live fan-out), replay of saved scans, one-scan lock, demo allowlist proxy, CORS/origin guard | ✅ |
 | `internal/probes/session.go` | Session-binding probe | 🗓 P4 |
 | `internal/probes/audience.go` | Token audience and RFC 9728 probe | 🗓 P4 |
 | `internal/*/*_test.go` | Unit tests (httptest fakes, table tests, golden files) | ✅ partial |

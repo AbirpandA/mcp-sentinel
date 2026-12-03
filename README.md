@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the v1 CLI engine and the demo sandbox work today. The identity-hop checks, the local API and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
+> **Status:** the CLI engine, the local API with live streaming, and the demo sandbox work today. The identity-hop checks and the dashboard are next. See [Feature status](#feature-status) and [docs/PLAN.md](docs/PLAN.md).
 
 ---
 
@@ -106,7 +106,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 ```
 ┌──────────────────────┐      JSON REST + SSE      ┌──────────────────────────────┐
 │  Dashboard  :3000    │ ◀───────────────────────▶ │  Engine  :8080               │
-│  Next.js + Tailwind  │   /api/scans, /stream     │  Go CLI  +  local API (v2)   │
+│  Next.js + Tailwind  │   /api/scans, /stream     │  Go CLI  +  local API        │
 │  (Phase 6)           │                           │  SQLite: scans, findings,    │
 └──────────────────────┘                           │  matrix cells, tool hashes   │
                                                    └──────────────┬───────────────┘
@@ -119,7 +119,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
                                    └───────────────────────────────────────────────┘
 ```
 
-- **Engine** (`engine/`): Go. Runs scans, decides verdicts, stores results in SQLite. Works as a CLI today (`audit run`); `audit serve` (local API for the dashboard) is coming in Phase 2.
+- **Engine** (`engine/`): Go. Runs scans, decides verdicts, stores results in SQLite. Works as a CLI (`audit run`) and as a local API with live streaming (`audit serve`).
 - **Sandbox** (`sandbox/`): a deliberately vulnerable "Acme Billing" REST API plus MCP server with switchable misconfigurations, so you can see red, then green.
 - **Dashboard** (`dashboard/`): the "Control Room" for running scans, watching the matrix fill live, and explaining findings. Coming in Phase 6.
 
@@ -134,7 +134,7 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
    - `deny` means 401, 403 or 404.
    - Anything else, or a transport error, is `ERROR`, never a pass.
    - Structural checks then look for forbidden fields and for key overlap with an allowed role's response.
-6. **Score and report.** Score starts at 100. Each affected rule or tool subtracts once, at its worst severity: critical 20, high 10, medium 5, low 2. Results are saved to SQLite and printed. Live updates to the dashboard over SSE are planned.
+6. **Score and report.** Score starts at 100. Each affected rule or tool subtracts once, at its worst severity: critical 20, high 10, medium 5, low 2. Results are saved to SQLite and printed; with `audit serve`, every cell and finding is also streamed live over SSE as each rule finishes.
 
 ### What a finding looks like
 
@@ -267,11 +267,25 @@ curl -XPOST localhost:4000/debug/mode -H 'content-type: application/json' -d '{"
 ./bin/audit run --policy ../sandbox/roles.yaml                     # green: 100/100 A
 ```
 
-### 4. Dashboard (Phase 6, planned)
+### 4. Local API with live streaming
 
 ```bash
-./bin/audit serve                 # local API on :8080 (Phase 2)
-cd dashboard && npm install && npm run dev   # http://localhost:3000
+./bin/audit serve --policy ../sandbox/roles.yaml --sandbox-url http://localhost:4000   # http://127.0.0.1:8080
+
+ID=$(curl -s -XPOST localhost:8080/api/scans | jq -r .id)     # start a scan
+curl -N localhost:8080/api/scans/$ID/stream                   # watch cells and findings arrive live (SSE)
+curl -s localhost:8080/api/scans | jq                         # history with scores
+curl -s localhost:8080/api/scans/$ID/report.md -o report.md   # Markdown audit report
+curl -s -XPOST localhost:8080/api/demo/rug-pull               # demo controls (sandbox only)
+curl -s -XPOST localhost:8080/api/demo/patch
+```
+
+The API binds to loopback only and rejects state-changing requests from other web origins. Full contract: [docs/SPEC.md §5](docs/SPEC.md#5-engine-api-contract-audit-serve-implemented-in-phase-2).
+
+### 5. Dashboard (Phase 6, planned)
+
+```bash
+cd dashboard && npm install && npm run dev   # http://localhost:3000, talks to the API above
 ```
 
 ### Useful flags
@@ -356,7 +370,7 @@ mcp:
 | Engine | Scoring, OWASP summary, terminal tables, JSON output, SQLite history, CI exit codes | ✅ Done |
 | Sandbox | REST + MCP server, 4 misconfigurations, `/debug` controls, smoke test | ✅ Done |
 | Docs | README, requirements, rewritten spec, phase plan; tests for previously untested packages | ✅ Done |
-| Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | 🗓 Phase 2 |
+| Engine | Live per-rule streaming, destructive-tool safety, Markdown report, `audit serve` API + SSE | ✅ Done |
 | Sandbox | Tenants, MCP tools that call the REST API, 4 identity misconfigurations | 🗓 Phase 3 |
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes | 🗓 Phase 4 |
 | Proof | CVE-2026-52869 caught on the unmodified official Python SDK | 🗓 Phase 5 |
@@ -424,8 +438,8 @@ We'd rather be honest than oversell:
 |---|---|---|
 | 0. Foundations | v1 sandbox + CLI engine | ✅ |
 | 1. Docs and test baseline | This README, requirements, spec, plan; tests for untested packages | ✅ |
-| 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | 🚧 Next |
-| 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | 🗓 |
+| 2. Engine platform | Streaming, safety gating, Markdown report, `audit serve` API + SSE | ✅ |
+| 3. Sandbox v2 | Multi-tenant data, MCP-to-REST wrapper, identity misconfigurations | 🚧 Next |
 | 4. Identity checks | Row ownership, parity, session and audience probes | 🗓 |
 | 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | 🗓 |
 | 6. Dashboard | Control Room with Identity Hop view | 🗓 |

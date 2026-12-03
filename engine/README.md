@@ -75,16 +75,22 @@ internal/planner/     rules + spec + tools -> checks; auto rules; coverage
 internal/matrix/      worker pool, rate limiter, deterministic Evaluate()
 internal/inspector/   baseline pinning, drift, poisoning, hygiene
 internal/remediate/   fix snippets per finding type
-internal/report/      score + terminal tables
+internal/report/      score, terminal tables, Markdown report
+internal/api/         audit serve: REST + SSE, demo proxy, CORS
 internal/scan/        orchestration; emits model.Event (ready for SSE)
 internal/store/       SQLite persistence
 ```
 
-Not built yet: the `:8080` HTTP API + SSE server for the dashboard. `scan.Options.OnEvent` already emits `scan_started`, `tools_listed`, `cell`, `finding` and `scan_finished` events, ready to wire to `/api/scans/:id/stream`.
+## Local API (`audit serve`)
+
+```bash
+./bin/audit serve --policy ../sandbox/roles.yaml --sandbox-url http://localhost:4000
+```
+
+Serves `POST/GET /api/scans`, `GET /api/scans/{id}`, `GET /api/scans/{id}/stream` (SSE), `GET /api/scans/{id}/report.md`, `GET /api/tools` and allowlisted `/api/demo/*` sandbox controls on `127.0.0.1:8080`. It accepts the same scan flags as `run`, plus `--addr` (loopback only), `--db`, `--sandbox-url` and `--origin`. Contract: [docs/SPEC.md §5](../docs/SPEC.md#5-engine-api-contract-audit-serve-implemented-in-phase-2).
 
 ## Roadmap
 
-- **Phase 2:** per-rule streaming, MCP destructive-tool gating, Markdown report, `audit serve` API + SSE on `:8080`.
 - **Phase 4:** row ownership (`CROSS_TENANT_LEAK`), REST ↔ MCP parity (`DELEGATION_BYPASS`), session-binding and audience probes.
 
 See [docs/PLAN.md](../docs/PLAN.md) for details and status.
