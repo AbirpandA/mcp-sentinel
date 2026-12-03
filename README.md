@@ -5,7 +5,7 @@ Deterministic, fully offline, CI-ready.
 
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8) ![TypeScript](https://img.shields.io/badge/sandbox-TypeScript-3178C6) ![Offline](https://img.shields.io/badge/runs-100%25%20offline-2ea44f) ![OWASP MCP Top 10](https://img.shields.io/badge/maps%20to-OWASP%20MCP%20Top%2010-orange) ![Status](https://img.shields.io/badge/status-v1%20done%2C%20v2%20in%20progress-yellow)
 
-> **Status:** the engine with all identity-hop checks, the local API with live streaming, the demo sandbox, the Control Room dashboard and a real-CVE proof on the official Python SDK all work today. Next: the demo materials.
+> **Status:** complete for the hackathon: the engine with all identity-hop checks, the local API with live streaming, the demo sandbox, the Control Room dashboard, a real-CVE proof on the official Python SDK and the demo tooling.
 
 ---
 
@@ -15,15 +15,16 @@ Deterministic, fully offline, CI-ready.
 2. [What MCP Sentinel is](#what-mcp-sentinel-is)
 3. [How it works](#how-it-works)
 4. [Expected results](#expected-results)
-5. [Quick start](#quick-start)
-6. [Using it on your own API](#using-it-on-your-own-api)
-7. [Feature status](#feature-status)
-8. [Repository structure](#repository-structure)
-9. [How it compares](#how-it-compares)
-10. [Limitations](#limitations)
-11. [Roadmap](#roadmap)
-12. [Team](#team)
-13. [Security note and license](#security-note-and-license)
+5. [Demo](#demo)
+6. [Quick start](#quick-start)
+7. [Using it on your own API](#using-it-on-your-own-api)
+8. [Feature status](#feature-status)
+9. [Repository structure](#repository-structure)
+10. [How it compares](#how-it-compares)
+11. [Limitations](#limitations)
+12. [Roadmap](#roadmap)
+13. [Team](#team)
+14. [Security note and license](#security-note-and-license)
 
 ---
 
@@ -250,6 +251,23 @@ Real screenshots from the Control Room against the sandbox.
 
 ---
 
+## Demo
+
+Everything for the live demo runs on one machine, offline:
+
+```bash
+scripts/demo.sh start    # sandbox :4000, engine API :8080, dashboard :3000
+scripts/demo.sh check    # dry-runs every demo beat (15 checks), then resets for the live run
+# open http://localhost:3000 and press Run scan
+scripts/demo.sh stop
+```
+
+- **Script:** [docs/DEMO.md](docs/DEMO.md) has the 3-minute run with clicks, timings, fallbacks and answers to likely questions.
+- **Backup video:** `cd scripts && npm install && npm run record` drives the real dashboard through the same beats and saves a captioned video to `.demo/backup-demo.webm`.
+- **Real-SDK proof:** `fixtures/py-sdk-session/verify.sh` (after a one-time `fetch-wheels.sh`).
+
+---
+
 ## Quick start
 
 ### Prerequisites
@@ -279,7 +297,7 @@ go build -o bin/audit ./cmd/audit
 ./bin/audit run --policy ../sandbox/roles.yaml --json     # full result for tooling
 ```
 
-### 3. The 3-minute demo (today, CLI)
+### 3. The demo flow on the command line
 
 ```bash
 ./bin/audit run --policy ../sandbox/roles.yaml                     # red: 20/100 F
@@ -419,7 +437,7 @@ probes:
 | Engine | Row ownership, REST ↔ MCP parity, session-binding and audience probes, evidence in reports | ✅ Done |
 | Proof | CVE-2026-52869 caught on the unmodified official Python SDK | ✅ Done |
 | Dashboard | Live matrix, Identity Hop view, evidence panel, demo controls, history, export | ✅ Done |
-| Demo | Script, slides, video | 🗓 Phase 7 |
+| Demo | One-command start and preflight, 3-minute script, recorded backup video, slides | ✅ Done |
 
 ---
 
@@ -432,8 +450,10 @@ mcp-sentinel/
 ├── docs/
 │   ├── REQUIREMENTS.md    features, requirements, tech stack, file-by-file logic map
 │   ├── SPEC.md            architecture, data models, API contract, demo scenarios
-│   └── PLAN.md            phase-by-phase execution plan and status
-├── engine/                Go CLI + (soon) local API, SQLite        → engine/README.md
+│   ├── PLAN.md            phase-by-phase execution plan and status
+│   ├── DEMO.md            the 3-minute demo script
+│   └── images/            screenshots from real runs
+├── engine/                Go CLI + local API (audit serve), SQLite → engine/README.md
 │   ├── cmd/audit/         CLI entry point
 │   └── internal/          policy, openapi, mcp, pin, planner, matrix,
 │                          inspector, remediate, report, scan, store, model
@@ -441,7 +461,9 @@ mcp-sentinel/
 │   ├── src/               Express REST API, MCP server, toggles, /debug
 │   ├── openapi.yaml       REST surface description
 │   └── roles.yaml         the test policy used in the demo
-└── dashboard/             Next.js Control Room                     → dashboard/README.md
+├── dashboard/             Next.js Control Room                     → dashboard/README.md
+├── fixtures/py-sdk-session/  CVE-2026-52869 on the official Python SDK → its README
+└── scripts/               demo.sh (start / check / stop), record-demo.mjs (backup video)
 ```
 
 Every file and the logic it holds is listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#repository-structure-and-file--logic-map).
@@ -487,7 +509,7 @@ We'd rather be honest than oversell:
 | 4. Identity checks | Row ownership, parity, session and audience probes | ✅ |
 | 5. Real-world proof | Official Python SDK CVE fixture (1.27.1 vs 1.27.2) | ✅ |
 | 6. Dashboard | Control Room with Identity Hop view | ✅ |
-| 7. Demo and submission | Script, slides, video | 🚧 Next |
+| 7. Demo and submission | Script, slides, video | ✅ |
 
 After the hackathon: stdio transport, policy generation from OpenAPI, a GitHub Action, and in-dashboard policy editing. Details are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -500,7 +522,7 @@ After the hackathon: stdio transport, policy generation from OpenAPI, a GitHub A
 | **Abir Panda** | Solo developer, team lead | [@AbirpandA](https://github.com/AbirpandA) | Research, sandbox, engine, dashboard, pitch |
 
 - **Live URL:** none. MCP Sentinel runs only on `localhost` by design (it's an offline security tool).
-- **Demo video:** *link coming in Phase 7.*
+- **Demo video:** recorded locally with `scripts/record-demo.mjs`; *public link to be added.*
 
 ---
 

@@ -15,7 +15,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 | 4. Identity checks | Row ownership, REST ↔ MCP parity, session and audience probes | ✅ Done |
 | 5. Real-world proof | CVE-2026-52869 on the unmodified official Python SDK | ✅ Done |
 | 6. Dashboard | Control Room with live matrix and Identity Hop view | ✅ Done |
-| 7. Demo and submission | Script, slides, dry runs, video | 🚧 Next |
+| 7. Demo and submission | Script, slides, dry runs, video | ✅ Done (live dry runs: presenter) |
 
 **Dependencies:** 1 → (2 ∥ 3) → 4 → 6 → 7. Phase 5 can start any time after Phase 4's session probe.
 
@@ -125,10 +125,13 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 
 ## Phase 7 — Demo and submission
 
-- [ ] 3-minute demo script ([SPEC §10](SPEC.md#10-demo-scenario-3-minutes)).
-- [ ] Slides: problem → incidents → live demo → real CVE → limitations.
-- [ ] Three full dry runs with network off; backup video.
-- [ ] README screenshots from real runs; demo video link; final polish.
+- [x] 3-minute demo script: [docs/DEMO.md](DEMO.md) (setup, timed beats, fallbacks, likely questions).
+- [x] One-command start and preflight: `scripts/demo.sh start | check | stop`. `check` dry-runs every beat (15 checks) and resets the sandbox and history.
+- [x] Slides: problem → incidents → live demo → real CVE → limitations (11-slide deck on claude.ai, private until shared).
+- [x] Backup video: `scripts/record-demo.mjs` records the real dashboard (captioned, ~50 s, 1600×900) to `.demo/backup-demo.webm`.
+- [x] README screenshots from real runs; final polish.
+- [ ] **For the presenter:** three live dry runs with Wi-Fi off, and a public link for the video in the README. These need a person.
+- **Exit:** automated preflight passes (15/15); the human dry runs are the last step.
 
 ---
 
