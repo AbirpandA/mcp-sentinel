@@ -1,5 +1,7 @@
 # MCP Sentinel Engine
 
+> Part of [MCP Sentinel](../README.md). Requirements: [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md) · Design: [docs/SPEC.md](../docs/SPEC.md) · Plan: [docs/PLAN.md](../docs/PLAN.md)
+
 Go CLI that audits a REST API and an MCP server against a role policy:
 
 - **MCP integrity**: lists tools with `tools/list`, pins a SHA-256 of each tool's canonical `{name, description, inputSchema, annotations}` in SQLite, and reports `SCHEMA_DRIFT` with a field-level diff when a definition changes (rug pull). It also flags instruction-like text in descriptions (tool poisoning) and state-changing tools that have no `destructiveHint`.
@@ -79,3 +81,10 @@ internal/store/       SQLite persistence
 ```
 
 Not built yet: the `:8080` HTTP API + SSE server for the dashboard. `scan.Options.OnEvent` already emits `scan_started`, `tools_listed`, `cell`, `finding` and `scan_finished` events, ready to wire to `/api/scans/:id/stream`.
+
+## Roadmap
+
+- **Phase 2:** per-rule streaming, MCP destructive-tool gating, Markdown report, `audit serve` API + SSE on `:8080`.
+- **Phase 4:** row ownership (`CROSS_TENANT_LEAK`), REST ↔ MCP parity (`DELEGATION_BYPASS`), session-binding and audience probes.
+
+See [docs/PLAN.md](../docs/PLAN.md) for details and status.

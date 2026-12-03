@@ -55,7 +55,7 @@ Phase-by-phase plan for v2: **"Does the user survive the hop?"** Each phase has 
 - [x] `docs/REQUIREMENTS.md` (requirement IDs with acceptance criteria, tech stack, file → logic map).
 - [x] `docs/SPEC.md` rewritten for v2 (architecture, contracts, policy v2, check algorithms, sandbox design, demo).
 - [x] `docs/PLAN.md` (this file).
-- [ ] Pointer notes in `sandbox/README.md` and `engine/README.md`; `Claude.md` repo map lists the new docs.
+- [x] Pointer notes in `sandbox/README.md` and `engine/README.md`; `Claude.md` repo map lists the new docs.
 - [ ] Characterization tests (no behaviour change), one commit each:
   - [ ] `report`: `Print` table output and `SortFindings`.
   - [ ] `remediate`: every snippet function returns non-empty, category-specific text.

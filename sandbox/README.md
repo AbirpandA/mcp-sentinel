@@ -1,5 +1,7 @@
 # MCP Sentinel Sandbox
 
+> Part of [MCP Sentinel](../README.md). Requirements: [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md) · Design: [docs/SPEC.md](../docs/SPEC.md) · Plan: [docs/PLAN.md](../docs/PLAN.md)
+
 A small, **deliberately vulnerable** demo target for MCP Sentinel: a mock "Acme Billing" REST API plus an MCP server, both served by one Express process on port `4000`. It has four misconfigurations you can switch on and off, so a scan can show a red (vulnerable) result and then a green (patched) one.
 
 > ⚠️ This server is insecure on purpose. It binds to `127.0.0.1` only and uses static demo tokens. Do not expose it on a network.
@@ -144,3 +146,7 @@ sandbox/
 ```
 
 Everything runs offline. The only dependencies are `express`, `@modelcontextprotocol/sdk` and `zod`.
+
+## Roadmap (Phase 3)
+
+v2 turns the sandbox into a realistic MCP wrapper over a multi-tenant API: tenants `acme` and `globex`, MCP tools that call the REST API over HTTP, and four new misconfigurations (`confusedDeputy`, `crossTenantSearch`, `sessionUnbound`, `audienceUnchecked`). Design: [docs/SPEC.md §7](../docs/SPEC.md#7-sandbox-design-sandbox).

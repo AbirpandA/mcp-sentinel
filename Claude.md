@@ -5,11 +5,14 @@
 - `engine/`: Go CLI + local API/SSE server + SQLite. Runs on `:8080`.
 - `dashboard/`: Next.js App Router + Tailwind UI. Runs on `:3000`.
 - `docs/SPEC.md`: Full architecture, data models, and demo scenarios. Read before starting new modules.
+- `docs/REQUIREMENTS.md`: Requirement IDs, acceptance criteria, tech stack, file → logic map. Update statuses when a feature lands.
+- `docs/PLAN.md`: Phase plan and checkboxes. Tick items as they are committed.
+- `fixtures/py-sdk-session/` (Phase 5): official Python SDK CVE fixture.
 
 ## Commands (Run before marking any task done)
 - Go engine: `cd engine && go test ./... && go build ./...`
 - Dashboard: `cd dashboard && npm run typecheck && npm run build`
-- Sandbox: `cd sandbox && npm run build`
+- Sandbox: `cd sandbox && npm run build && npm run smoke`
 
 ## Non-Negotiables
 - Zero external cloud dependencies: everything must run 100% offline on `localhost`.
@@ -19,6 +22,8 @@
 
 ## commits and PRs
 - Each commit must be atomic and self-contained; no "fixes" in later commits.
+- Test-driven: write the failing test first, commit test + implementation together once green.
+- No `Co-Authored-By` trailers in commit messages.
 - Each PR must be scoped to a single feature or bug fix; no "kitchen sink" PRs.
 - Every PR must include a screenshot or screencast of the feature working on `localhost` (or a failing test case for a bug fix).
 - PRs must be reviewed and approved by at least one other team member before merging.
