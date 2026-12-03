@@ -16,6 +16,7 @@
  */
 import { PORT, toggles } from "./config.js";
 import { SERVICE_TOKEN } from "./data.js";
+import { recordHop } from "./trace.js";
 
 export interface BackendResponse {
   status: number;
@@ -26,7 +27,8 @@ export interface BackendResponse {
 
 const BACKEND = `http://127.0.0.1:${PORT}`;
 
-export async function callBackend(path: string, authorization: string): Promise<BackendResponse> {
+/** `tool` and `callerId` are recorded in the hop trace (demo evidence). */
+export async function callBackend(path: string, authorization: string, tool: string, callerId: string): Promise<BackendResponse> {
   const res = await fetch(BACKEND + path, {
     headers: { authorization: toggles.confusedDeputy ? `Bearer ${SERVICE_TOKEN}` : authorization, accept: "application/json" },
     signal: AbortSignal.timeout(3000),
@@ -37,5 +39,7 @@ export async function callBackend(path: string, authorization: string): Promise<
   } catch {
     // non-JSON error body; keep null
   }
-  return { status: res.status, body, effectivePrincipal: res.headers.get("x-effective-principal") ?? "unknown" };
+  const effectivePrincipal = res.headers.get("x-effective-principal") ?? "unknown";
+  recordHop({ tool, caller: callerId, effective_principal: effectivePrincipal, path: path.split("?")[0], status: res.status });
+  return { status: res.status, body, effectivePrincipal };
 }

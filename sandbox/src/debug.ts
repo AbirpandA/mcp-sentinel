@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { TOGGLE_META, setToggles, toggles, togglesForMode, type ToggleName } from "./config.js";
+import { clearHops, recentHops } from "./trace.js";
 
 /**
  * Demo-control endpoints. Unauthenticated on purpose (the server binds to
@@ -34,7 +35,7 @@ debugRouter.post("/toggles", (req, res) => {
   res.json(state());
 });
 
-/** Body: { "mode": "vulnerable" | "patched" }. Sets the three auth toggles and clears any rug pull. */
+/** Body: { "mode": "vulnerable" | "patched" }. Sets every misconfiguration except the rug pull, which it clears. */
 debugRouter.post("/mode", (req, res) => {
   const mode = req.body?.mode;
   if (mode !== "vulnerable" && mode !== "patched") {
@@ -54,4 +55,15 @@ debugRouter.post("/rug-pull", (_req, res) => {
 debugRouter.delete("/rug-pull", (_req, res) => {
   toggles.rugPull = false;
   res.json({ rug_pull: false, tool: "get_invoice", ...state() });
+});
+
+/** Recent MCP -> backend hops (who called, who the backend saw). ?limit=N, newest last. */
+debugRouter.get("/trace", (req, res) => {
+  const limit = Number(req.query.limit ?? 200);
+  res.json({ items: recentHops(Number.isFinite(limit) ? limit : 200) });
+});
+
+debugRouter.delete("/trace", (_req, res) => {
+  clearHops();
+  res.json({ items: [] });
 });

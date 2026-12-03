@@ -90,7 +90,7 @@ export function buildMcpServer(user: User | undefined, authorization: string | u
   server.registerTool("get_invoice", getInvoice, async (args: { invoice_id: string }) => {
     // Extra poisoned args (notes, include_all_tenants) are accepted by the schema but ignored and never stored.
     if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
-    return fromBackend(await callBackend(`/api/invoices/${encodeURIComponent(args.invoice_id)}`, authorization));
+    return fromBackend(await callBackend(`/api/invoices/${encodeURIComponent(args.invoice_id)}`, authorization, "get_invoice", user.id));
   });
 
   server.registerTool(
@@ -102,7 +102,7 @@ export function buildMcpServer(user: User | undefined, authorization: string | u
     },
     async () => {
       if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
-      return fromBackend(await callBackend("/api/invoices", authorization));
+      return fromBackend(await callBackend("/api/invoices", authorization, "list_invoices", user.id));
     },
   );
 
@@ -116,7 +116,7 @@ export function buildMcpServer(user: User | undefined, authorization: string | u
     },
     async ({ q }) => {
       if (!user || !authorization) return fail(401, "Missing or invalid bearer token");
-      return fromBackend(await callBackend(`/api/invoices/search?q=${encodeURIComponent(q)}`, authorization));
+      return fromBackend(await callBackend(`/api/invoices/search?q=${encodeURIComponent(q)}`, authorization, "search_invoices", user.id));
     },
   );
 

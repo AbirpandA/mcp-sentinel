@@ -267,6 +267,23 @@ paths:
               schema: { $ref: "#/components/schemas/DebugState" }
         "400": { $ref: "#/components/responses/BadRequest" }
 
+  /debug/trace:
+    get:
+      operationId: debugTrace
+      tags: [debug]
+      x-sentinel-skip: true
+      description: Recent MCP -> backend hops (tool, caller, effective_principal, path, status), newest last. Demo evidence only.
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, maximum: 200 } }
+      responses:
+        "200": { description: Hop list }
+    delete:
+      operationId: clearDebugTrace
+      tags: [debug]
+      x-sentinel-skip: true
+      responses:
+        "200": { description: Cleared }
+
   /debug/mode:
     post:
       operationId: debugSetMode

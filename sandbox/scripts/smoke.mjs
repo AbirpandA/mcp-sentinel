@@ -163,6 +163,13 @@ try {
   check("#7 unknown session id is 404", (await sessionCall("no-such-session", "user_a", "whoami")).http, 404);
   const foreign = await mintToken("user_b", FOREIGN_RESOURCE);
   check("#8 unchecked audience: token for another API accepted by MCP", (await whoamiWithJwt(foreign.token)).body?.id, "u-bob");
+  await rest("DELETE", "/debug/trace");
+  check("trace cleared", (await rest("GET", "/debug/trace")).body.items.length, 0);
+  await callTool("user_b", "list_invoices");
+  const hop = (await rest("GET", "/debug/trace")).body.items.at(-1);
+  check("trace records the MCP caller", hop?.caller, "u-bob");
+  check("trace records who the backend saw (deputy)", hop?.effective_principal, "svc-mcp");
+  check("trace records the backend path and tool", `${hop?.tool} ${hop?.path} ${hop?.status}`, "list_invoices /api/invoices 200");
   check("#5 toggle listed in /debug/state", (await rest("GET", "/debug/state")).body.toggles.some((t) => t.name === "confusedDeputy" && t.vulnerable), true);
   check("#1 export_payroll anonymous", await toolStatus("unauthenticated", "export_payroll"), 200);
   check("#2 user_b reads user_a invoice", (await rest("GET", "/api/invoices/inv-1001", "user_b")).status, 200);
@@ -203,6 +210,8 @@ try {
   const foreign2 = await mintToken("user_b", FOREIGN_RESOURCE);
   check("#8 patched: token for another API rejected", (await whoamiWithJwt(foreign2.token)).status, 401);
   check("#8 patched: token for the MCP resource still works", (await whoamiWithJwt((await mintToken("user_b", MCP_RESOURCE)).token)).body?.id, "u-bob");
+  await callTool("user_b", "list_invoices");
+  check("patched trace: backend saw bob", (await rest("GET", "/debug/trace?limit=1")).body.items.map((t) => `${t.caller}->${t.effective_principal}`).join(","), "u-bob->u-bob");
   check("#6 admin search spans tenants", tenantsOf((await rest("GET", "/api/invoices/search?q=", "admin")).body.items), "acme,globex");
   check("#5 patched: bob gets only his invoices via MCP", forwarded.body?.items?.map((i) => i.id).join(","), "inv-2001");
   check("MCP delete_employee user_a", await toolStatus("user_a", "delete_employee", { employee_id: "emp-02" }), 403);
