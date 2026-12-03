@@ -109,7 +109,24 @@ func writeFinding(b *bufio.Writer, f model.Finding) {
 	if f.Role != "" {
 		fmt.Fprintf(b, "- **Role:** `%s`\n", f.Role)
 	}
-	fmt.Fprintf(b, "- **Expected:** %s\n- **Observed:** %s\n\n", oneLine(f.Expected), oneLine(f.Observed))
+	fmt.Fprintf(b, "- **Expected:** %s\n- **Observed:** %s\n", oneLine(f.Expected), oneLine(f.Observed))
+	if ev := f.Evidence; ev != nil {
+		if len(ev.RowsForeign) > 0 {
+			ids := make([]string, len(ev.RowsForeign))
+			for i, id := range ev.RowsForeign {
+				ids[i] = "`" + codeCell(id) + "`"
+			}
+			fmt.Fprintf(b, "- **Rows that belong to someone else:** %s\n", strings.Join(ids, ", "))
+		}
+		if len(ev.Hop) > 0 {
+			steps := make([]string, len(ev.Hop))
+			for i, h := range ev.Hop {
+				steps[i] = fmt.Sprintf("%s: `%s`", oneLine(h.Hop), codeCell(h.Identity))
+			}
+			fmt.Fprintf(b, "- **Identity hop:** %s\n", strings.Join(steps, " → "))
+		}
+	}
+	fmt.Fprintln(b)
 	if len(f.Diff) > 0 {
 		fmt.Fprintf(b, "| Field | Before | After |\n|---|---|---|\n")
 		for _, c := range f.Diff {

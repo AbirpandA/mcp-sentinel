@@ -95,3 +95,41 @@ func TestMarkdownEscapesHTMLSoEvidenceStaysVisible(t *testing.T) {
 		}
 	}
 }
+
+func identityFinding() model.Finding {
+	return model.Finding{
+		ID: "DELEGATION-mcp-list-user_b", Severity: model.Critical, OwaspMcpID: "MCP01", Category: model.CatDelegation,
+		Title: "mcp:list_invoices grants user_b more than GET /api/invoices does", Role: "user_b",
+		Expected: "parity", Observed: "3 extra rows", RemediationSnippet: "exchange the token",
+		Evidence: &model.Evidence{
+			RowsForeign: []string{"inv-1001", "inv-1002", "inv-3001"},
+			Hop:         []model.HopStep{{Hop: "agent → mcp", Identity: "user_b"}, {Hop: "backend authorized as", Identity: "svc-mcp"}},
+		},
+	}
+}
+
+func TestMarkdownShowsIdentityEvidence(t *testing.T) {
+	r := sampleResult()
+	r.Findings = []model.Finding{identityFinding()}
+	out := markdown(t, r)
+	for _, want := range []string{
+		"- **Rows that belong to someone else:** `inv-1001`, `inv-1002`, `inv-3001`",
+		"- **Identity hop:** agent → mcp: `user_b` → backend authorized as: `svc-mcp`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestDetailsShowIdentityEvidence(t *testing.T) {
+	r := sampleResult()
+	r.Findings = []model.Finding{identityFinding()}
+	var buf bytes.Buffer
+	Print(&buf, r, Options{Details: true})
+	for _, want := range []string{"foreign rows: inv-1001, inv-1002, inv-3001", "hop: agent → mcp: user_b → backend authorized as: svc-mcp"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, buf.String())
+		}
+	}
+}

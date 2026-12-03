@@ -113,6 +113,18 @@ func Print(w io.Writer, r *model.ScanResult, o Options) {
 			fmt.Fprintf(w, "\n%s %s  %s\n", sev(p, f.Severity), p.c(bold, f.ID), f.Title)
 			fmt.Fprintf(w, "  %s %s\n", p.c(cyan, "expected:"), indent(f.Expected))
 			fmt.Fprintf(w, "  %s %s\n", p.c(cyan, "observed:"), indent(f.Observed))
+			if ev := f.Evidence; ev != nil {
+				if len(ev.RowsForeign) > 0 {
+					fmt.Fprintf(w, "  %s %s\n", p.c(cyan, "foreign rows:"), strings.Join(ev.RowsForeign, ", "))
+				}
+				if len(ev.Hop) > 0 {
+					steps := make([]string, len(ev.Hop))
+					for i, h := range ev.Hop {
+						steps[i] = h.Hop + ": " + h.Identity
+					}
+					fmt.Fprintf(w, "  %s %s\n", p.c(cyan, "hop:"), strings.Join(steps, " → "))
+				}
+			}
 			fmt.Fprintf(w, "  %s\n%s\n", p.c(cyan, "remediation:"), prefixLines(f.RemediationSnippet, "    "))
 		}
 	}
