@@ -93,3 +93,36 @@ jobs:
         run: ./fixtures/py-sdk-session/verify.sh
         env:
           PYTHON: python
+
+  docker:
+    name: Docker demo stack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the three images
+        run: docker compose build
+      - name: Start the stack
+        run: docker compose up -d --wait
+      - name: Every service answers
+        run: |
+          for url in http://localhost:4000/health http://localhost:8080/api/health http://localhost:3000; do
+            for i in $(seq 1 30); do curl -sf -o /dev/null "$url" && break; sleep 2; done
+            curl -sf -o /dev/null "$url" && echo "ok  $url" || { echo "FAIL $url"; exit 1; }
+          done
+      - name: A scan through the containers finds the identity-hop bugs
+        run: |
+          set +e
+          out=$(docker compose run --rm engine run --policy /policy/roles.yaml --no-color --log-level error)
+          code=$?
+          set -e
+          echo "$out" | tail -25
+          test "$code" = 1                      # findings at or above high
+          for want in DELEGATION- XTENANT- SESSION-HIJACK- AUDIENCE-; do
+            grep -q "$want" <<<"$out" || { echo "missing $want"; exit 1; }
+          done
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down

@@ -662,7 +662,7 @@ Every file and the logic it holds: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#6
 
 ### Checks to run before committing
 
-`make test` runs all of them. CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, in four jobs: engine, sandbox, dashboard and the real-SDK fixture.
+`make test` runs all of them. CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, in five jobs: engine, sandbox, dashboard, the real-SDK fixture, and the Docker demo stack (built, started and scanned).
 
 ```bash
 cd engine    && go vet ./... && go test -count=1 -race ./... && go build ./...
