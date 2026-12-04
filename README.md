@@ -190,35 +190,74 @@ MCP Sentinel is a **local security auditor**. You tell it who your test users ar
 
 ## Getting started
 
-### Prerequisites
+There are two ways to run it. Both start the same three services, on `127.0.0.1` only.
 
-| Tool | Version | Needed for | Check |
+| | You need | Start the demo | Stop |
 |---|---|---|---|
-| Go | 1.26+ | engine | `go version` |
-| Node.js + npm | 20+ | sandbox, dashboard, scripts | `node --version` |
-| Python | 3.10+ (3.13 used) | only the CVE fixture | `python3.13 --version` |
-| curl, python3 | any | `scripts/demo.sh` | — |
+| **Docker** | Docker (Desktop) | `make up` | `make down` |
+| **Local** | Go 1.26+, Node.js 20.9+ | `make setup` once, then `make demo` | `make demo-stop` |
 
-macOS or Linux. After the dependencies are installed, nothing needs the internet.
+Either way, open **http://localhost:3000** and press **Run scan**. Run `make` on its own to list every command.
+
+### With Docker (nothing else to install)
 
 ```bash
 git clone https://github.com/AbirpandA/mcp-sentinel.git
 cd mcp-sentinel
-(cd sandbox && npm install) && (cd dashboard && npm install)
+make up            # builds and starts: demo target :4000, engine API :8080, dashboard :3000
+make docker-scan   # optional: one CLI scan of the demo target, printed in the terminal
+make logs          # follow the logs
+make down          # stop everything
 ```
 
-### Fastest path: everything with one command
+The first `make up` downloads the base images and builds three images (a few minutes); after that it starts in seconds and works offline. `compose.yaml` runs the engine in the demo target's network namespace, so the demo policy works unchanged.
+
+**The engine is separate from the demo.** To scan your own API with just the engine image:
 
 ```bash
-scripts/demo.sh start    # builds what's missing; starts sandbox :4000, engine API :8080, dashboard :3000
-scripts/demo.sh check    # 15-check dry run of every feature, then resets to a clean state
-open http://localhost:3000   # press "Run scan"
-scripts/demo.sh stop     # stops all three
+make engine-image                                  # builds mcp-sentinel/engine
+make audit POLICY=path/to/your/roles.yaml          # scans the URLs in your policy; exit code kept for CI
+# or directly:
+docker run --rm --network host -v "$PWD/security:/policy:ro" mcp-sentinel/engine run --policy /policy/roles.yaml
 ```
 
-Logs, PIDs and the scan database go to `.demo/` (git-ignored).
+`--network host` lets the container reach `localhost` URLs in your policy; for a remote staging URL it isn't needed.
 
-### Step by step
+### Locally (Go and Node installed)
+
+| Tool | Version | Needed for | Check |
+|---|---|---|---|
+| Go | 1.26+ | engine | `go version` |
+| Node.js + npm | 20.9+ | demo target, dashboard, scripts | `node --version` |
+| Python | 3.10+ (3.13 used) | only the CVE fixture | `python3.13 --version` |
+| make, curl, python3 | any | `make` targets, `scripts/demo.sh` | — |
+
+```bash
+git clone https://github.com/AbirpandA/mcp-sentinel.git
+cd mcp-sentinel
+make setup         # installs npm dependencies, builds the engine
+make demo          # starts all three in the background and runs a 15-check preflight
+                   # open http://localhost:3000 and press Run scan
+make scan-details  # optional: a CLI scan with expected / observed / evidence / fix
+make demo-stop     # stop everything
+```
+
+Logs, PIDs and the local scan database go to `.demo/` (git-ignored). macOS or Linux. After setup, nothing needs the internet.
+
+### Common commands
+
+| Command | What it does |
+|---|---|
+| `make test` | Every module's checks (the same as CI) |
+| `make scan` / `make scan-details` | One CLI scan of `POLICY` (default `sandbox/roles.yaml`); add flags with `ARGS="--json"` |
+| `make serve` | The engine API on :8080, in the foreground |
+| `make sandbox` / `make sandbox-patched` | The demo target, vulnerable or fixed, in the foreground |
+| `make dashboard` | The dashboard dev server, in the foreground |
+| `make fixture` | Real-SDK proof: `mcp==1.27.1` must fail, `1.27.2` must pass |
+| `make video` | Record the captioned backup demo video |
+| `make clean` | Remove build output |
+
+### Step by step, without make
 
 **1. Start the demo target** (or skip this and point Sentinel at your own staging API):
 
@@ -614,14 +653,16 @@ mcp-sentinel/
 │   └── scripts/smoke.mjs       78-check self-test
 ├── contract/                   engine ↔ dashboard JSON fixtures, checked by tests on both sides
 ├── fixtures/py-sdk-session/    CVE-2026-52869 on the official Python SDK → its README
-└── scripts/                    demo.sh (start / check / stop), record-demo.mjs
+├── scripts/                    demo.sh (start / check / stop), record-demo.mjs
+├── Makefile                    one-word commands (`make` lists them)
+└── compose.yaml                the Docker demo stack; each component has its own Dockerfile
 ```
 
 Every file and the logic it holds: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#6-repository-structure-and-file--logic-map).
 
 ### Checks to run before committing
 
-CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, in four jobs: engine, sandbox, dashboard and the real-SDK fixture.
+`make test` runs all of them. CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, in four jobs: engine, sandbox, dashboard and the real-SDK fixture.
 
 ```bash
 cd engine    && go vet ./... && go test -count=1 -race ./... && go build ./...

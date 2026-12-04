@@ -12,6 +12,7 @@
 - `docs/DEMO.md` is the presenter's private talk track: git-ignored, never commit it.
 
 ## Commands (Run before marking any task done)
+- Everything at once: `make test` (the same checks as CI). `make` lists all targets.
 - Go engine: `cd engine && go vet ./... && go test -count=1 -race ./... && go build ./...` (`-count=1` matters: some tests read `../sandbox/*` files, and Go's test cache doesn't notice when those change)
 - Dashboard: `cd dashboard && npm test && npm run typecheck && npm run build`
 - Sandbox: `cd sandbox && npm run build && npm run smoke`

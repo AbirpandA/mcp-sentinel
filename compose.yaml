@@ -1,0 +1,48 @@
+# The demo stack: the vulnerable demo target, the engine API pointed at it,
+# and the dashboard. Every port is published on 127.0.0.1 only.
+#
+#   make up      (or: docker compose up -d --build)  then open http://localhost:3000
+#   make down
+#
+# The engine shares the sandbox's network namespace, so the demo policy's
+# localhost:4000 URLs (REST, MCP, OAuth, stateful MCP) work unchanged.
+name: mcp-sentinel-demo
+
+services:
+  sandbox:
+    build: ./sandbox
+    image: mcp-sentinel/sandbox
+    ports:
+      - "127.0.0.1:4000:4000"   # demo target
+      - "127.0.0.1:8080:8080"   # engine API (the engine runs in this network namespace)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  engine:
+    build: ./engine
+    image: mcp-sentinel/engine
+    network_mode: "service:sandbox"
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    volumes:
+      - ./sandbox/roles.yaml:/policy/roles.yaml:ro
+      - ./sandbox/openapi.yaml:/policy/openapi.yaml:ro
+    command:
+      - serve
+      - --addr=0.0.0.0:8080
+      - --allow-non-loopback          # safe here: the port is published on 127.0.0.1 only
+      - --policy=/policy/roles.yaml
+      - --sandbox-url=http://localhost:4000
+      - --db=/data/demo.db
+
+  dashboard:
+    build: ./dashboard
+    image: mcp-sentinel/dashboard
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - engine
