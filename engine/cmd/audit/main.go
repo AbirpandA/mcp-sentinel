@@ -163,6 +163,7 @@ func newServeCmd() *cobra.Command {
 		sandboxURL string
 		origin     string
 		logLevel   string
+		allowAny   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -178,8 +179,11 @@ func newServeCmd() *cobra.Command {
 			}
 			log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 			o.Log = log
-			if err := checkLoopbackAddr(addr); err != nil {
+			if err := checkServeAddr(addr, allowAny); err != nil {
 				return err
+			}
+			if allowAny {
+				log.Warn("listening beyond loopback (--allow-non-loopback): publish the port on 127.0.0.1 only, e.g. in Docker")
 			}
 			if _, err := os.Stat(o.PolicyPath); err != nil {
 				return fmt.Errorf("--policy: %w", err)
@@ -232,7 +236,24 @@ func newServeCmd() *cobra.Command {
 	f.StringVar(&sandboxURL, "sandbox-url", "", "demo sandbox base URL; enables /api/demo/* (e.g. http://localhost:4000)")
 	f.StringVar(&origin, "origin", "http://localhost:3000", "dashboard origin allowed by CORS")
 	f.StringVar(&logLevel, "log-level", "info", "debug|info|warn|error")
+	f.BoolVar(&allowAny, "allow-non-loopback", false, "allow a non-loopback --addr (for containers; publish the port on 127.0.0.1 only)")
 	return cmd
+}
+
+// checkServeAddr validates --addr: loopback always, anything well-formed only
+// with the explicit --allow-non-loopback opt-in (a container must listen on
+// its own interface for a published port to reach it).
+func checkServeAddr(addr string, allowNonLoopback bool) error {
+	if !allowNonLoopback {
+		if err := checkLoopbackAddr(addr); err != nil {
+			return fmt.Errorf("%w; inside a container, pass --allow-non-loopback and publish the port on 127.0.0.1 only", err)
+		}
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("--addr %q: %w", addr, err)
+	}
+	return nil
 }
 
 // checkLoopbackAddr refuses to serve on anything but a loopback interface:

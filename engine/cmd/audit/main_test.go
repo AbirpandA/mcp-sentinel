@@ -143,3 +143,21 @@ func TestServeRefusesUnsafeSetup(t *testing.T) {
 		t.Errorf("err = %v, want missing policy error", err)
 	}
 }
+
+func TestServeNonLoopbackNeedsExplicitOptIn(t *testing.T) {
+	srv := leakyTarget(t)
+	pol := writePolicy(t, srv.URL)
+	// Without the flag a non-loopback address is still refused.
+	if err := runCLI(t, "serve", "--addr", "0.0.0.0:0", "--policy", pol); err == nil || !strings.Contains(err.Error(), "--allow-non-loopback") {
+		t.Errorf("err = %v, want refusal that mentions --allow-non-loopback", err)
+	}
+	if err := checkServeAddr("0.0.0.0:8080", true); err != nil {
+		t.Errorf("with --allow-non-loopback, 0.0.0.0 should be accepted: %v", err)
+	}
+	if err := checkServeAddr("127.0.0.1:8080", false); err != nil {
+		t.Errorf("loopback must always be accepted: %v", err)
+	}
+	if err := checkServeAddr("0.0.0.0", true); err == nil {
+		t.Error("a malformed address must still be rejected")
+	}
+}
