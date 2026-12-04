@@ -55,12 +55,12 @@ start() {
   echo "Building..."
   (cd "$ROOT/engine" && go build -o bin/audit ./cmd/audit) || exit 1
   [ -f "$ROOT/sandbox/dist/index.js" ] || (cd "$ROOT/sandbox" && npm run build >/dev/null) || exit 1
-  [ -d "$ROOT/dashboard/.next" ] || (cd "$ROOT/dashboard" && npm run build >/dev/null) || exit 1
+  [ -f "$ROOT/dashboard/.next/BUILD_ID" ] || (cd "$ROOT/dashboard" && npm run build >/dev/null) || exit 1
   echo "Starting..."
   launch sandbox 4000 "$ROOT/sandbox" node dist/index.js || exit 1
   wait_for http://localhost:4000/health || { echo "sandbox didn't start; see $RUN/sandbox.log"; exit 1; }
   start_engine || exit 1
-  launch dashboard 3000 "$ROOT/dashboard" ./node_modules/.bin/next start -p 3000 || exit 1
+  NEXT_TELEMETRY_DISABLED=1 launch dashboard 3000 "$ROOT/dashboard" ./node_modules/.bin/next start -p 3000 || exit 1
   wait_for http://localhost:3000 || { echo "dashboard didn't start; see $RUN/dashboard.log"; exit 1; }
   echo "Ready: dashboard http://localhost:3000  engine $API  sandbox http://localhost:4000"
 }
